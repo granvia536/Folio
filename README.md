@@ -12,3 +12,5 @@ Pushes to `main` run GitHub Actions and upload `Folio-debug-apk`. The APK is ava
 - Offline-first: book files remain on the device; no account or network service is used.
 
 Package: `com.granvia.folio`
+
+Build workflow: `.github/workflows/android.yml`.

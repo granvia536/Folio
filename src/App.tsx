@@ -114,31 +114,35 @@ export default function App() {
           const existing = library.find((book) =>
             book.format === 'PDF' &&
             book.fileName.toLowerCase() === item.name.toLowerCase() &&
-            book.fileSizeBytes === item.size &&
-            (!book.folderPath || book.folderPath === folderPath)
+            (item.size <= 0 || book.fileSizeBytes === item.size)
           );
 
           // Existing PDFs without a cover are reparsed so the first PDF page
           // can restore the missing cover even if catalogue lookup fails.
           if (existing?.coverUrl) continue;
-          const downloaded = await PdfLibrary.readPdf({ uri: item.uri });
-          const file = fileFromBase64(downloaded.base64, item.name, item.lastModified || Date.now());
-          const parsed = await parseEbookFile(file, folderPath);
+          try {
+            const downloaded = await PdfLibrary.readPdf({ uri: item.uri });
+            const file = fileFromBase64(downloaded.base64, item.name, item.lastModified || Date.now());
+            const parsed = await parseEbookFile(file, folderPath);
 
-          if (existing) {
-            const repaired = {
-              ...existing,
-              coverUrl: parsed.coverUrl,
-              coverLookupAttempted: true,
-              coverLookupVersion: 2,
-            };
-            await saveBook(repaired).catch(() => undefined);
-            library = library.map((book) => book.id === repaired.id ? repaired : book);
-          } else {
-            await saveBook(parsed);
-            library = [parsed, ...library];
+            if (existing) {
+              const repaired = {
+                ...existing,
+                coverUrl: parsed.coverUrl,
+                coverLookupAttempted: true,
+                coverLookupVersion: 2,
+              };
+              await saveBook(repaired).catch(() => undefined);
+              library = library.map((book) => book.id === repaired.id ? repaired : book);
+            } else {
+              await saveBook(parsed);
+              library = [parsed, ...library];
+            }
+            if (alive) setBooks([...library]);
+          } catch (fileError) {
+            // A damaged or image-only PDF must not stop later PDFs being imported.
+            console.warn(`Could not import PDF ${item.name}:`, fileError);
           }
-          if (alive) setBooks([...library]);
         }
       } catch (error) {
         // Folder selection can be cancelled; the existing library remains usable.

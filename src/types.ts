@@ -32,6 +32,7 @@ export interface Book {
   sourceType: 'classic' | 'imported';
   folderPath?: string;
   coverUrl?: string;
+  coverLookupAttempted?: boolean;
   accentColor: string;
   description?: string;
   addedAt: number;

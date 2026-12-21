@@ -1,14 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ArrowLeft,
-  BookOpen,
-  HardDrive,
-  ImagePlus,
-  Library,
-  Moon,
-  SlidersHorizontal,
-  Sun,
-} from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import type { Book, ChapterIllustration, ReadingSettings } from './types';
 import { SAMPLE_CLASSICS } from './data/sampleBooks';
 import { deleteBookById, getAllBooks, saveBook, saveBooks } from './utils/db';
@@ -18,7 +9,6 @@ import { useOnlineStatus } from './hooks/usePWAInstall';
 import { LibraryView } from './components/LibraryView';
 import { MemoryCardScanner } from './components/MemoryCardScanner';
 import { FoldableBookView } from './components/FoldableBookView';
-import { AudioBar } from './components/AudioBar';
 import { ReaderSettingsSheet } from './components/ReaderSettingsSheet';
 import { IllustrationsDrawer } from './components/IllustrationsDrawer';
 
@@ -29,7 +19,7 @@ const SETTINGS_KEY = 'folio_reader_settings_v1';
 const DEFAULT_SETTINGS: ReadingSettings = {
   theme: 'normal',
   fontSize: 17,
-  lineHeight: 1.72,
+  lineHeight: 1.7,
   fontFamily: 'serif',
   spreadMode: 'auto',
   invertPlatesInDark: true,
@@ -74,7 +64,7 @@ export default function App() {
     }
     const metaTheme = document.getElementById('meta-theme-color');
     if (metaTheme) {
-      metaTheme.setAttribute('content', settings.theme === 'dark' ? '#0E1014' : '#F7F4EE');
+      metaTheme.setAttribute('content', settings.theme === 'dark' ? '#0E1014' : '#FBF9F4');
     }
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -101,7 +91,7 @@ export default function App() {
     };
   }, []);
 
-  // Track viewport size for responsive Apple Duo dual-leaf vs mobile single-leaf fold
+  // Track viewport size for full-screen responsive pagination
   useEffect(() => {
     const onResize = () => {
       setViewport({ width: window.innerWidth, height: window.innerHeight });
@@ -128,17 +118,17 @@ export default function App() {
     return viewport.width >= 768;
   }, [settings.spreadMode, viewport.width]);
 
+  // True full-screen page dimensions matching FoldableBookView (no chrome subtracted!)
   const pageDims = useMemo(() => {
     if (isSpread) {
-      const bookWidth = Math.min(980, viewport.width - 140);
       return {
-        pageWidthPx: Math.max(280, Math.floor(bookWidth / 2)),
-        pageHeightPx: Math.min(640, Math.max(460, Math.floor(viewport.height * 0.72))),
+        pageWidthPx: Math.max(280, Math.floor(viewport.width / 2)),
+        pageHeightPx: Math.max(400, viewport.height),
       };
     }
     return {
-      pageWidthPx: Math.min(460, Math.max(300, viewport.width - 24)),
-      pageHeightPx: Math.min(620, Math.max(440, Math.floor(viewport.height * 0.70))),
+      pageWidthPx: Math.max(280, viewport.width),
+      pageHeightPx: Math.max(400, viewport.height),
     };
   }, [isSpread, viewport.height, viewport.width]);
 
@@ -147,12 +137,21 @@ export default function App() {
     return paginateBook(activeBook, {
       fontSize: settings.fontSize,
       lineHeight: settings.lineHeight,
+      fontFamily: settings.fontFamily,
       pageWidthPx: pageDims.pageWidthPx,
       pageHeightPx: pageDims.pageHeightPx,
+      isSpread,
     });
-  }, [activeBook, pageDims.pageHeightPx, pageDims.pageWidthPx, settings.fontSize, settings.lineHeight]);
+  }, [
+    activeBook,
+    isSpread,
+    pageDims.pageHeightPx,
+    pageDims.pageWidthPx,
+    settings.fontFamily,
+    settings.fontSize,
+    settings.lineHeight,
+  ]);
 
-  // Compute current global page index from book's saved chapter + intra-chapter page
   const currentPageIndex = useMemo(() => {
     if (!activeBook || pages.length === 0) return 0;
     const match = pages.findIndex(
@@ -206,7 +205,6 @@ export default function App() {
     [activeBook, persistBook]
   );
 
-  // Build narration units across the entire active book for continuous listening
   const narrationUnits = useMemo<NarrationUnit[]>(() => {
     if (!activeBook) return [];
     const list: NarrationUnit[] = [];
@@ -253,9 +251,10 @@ export default function App() {
     onUnitChange: handleUnitChange,
   });
 
-  // Stop narration when switching books or leaving reader
   const openBook = (bookId: string) => {
     tts.stop();
+    setSettingsOpen(false);
+    setIllustrationsOpen(false);
     setActiveBookId(bookId);
     const found = books.find((b) => b.id === bookId);
     if (found) {
@@ -301,7 +300,6 @@ export default function App() {
     []
   );
 
-  // Starting narration index matching the first visible paragraph on screen
   const visibleStartUnitIndex = useMemo(() => {
     if (!currentPage) return 0;
     const firstPara = currentPage.blocks.find((blk) => blk.kind === 'paragraph');
@@ -325,243 +323,102 @@ export default function App() {
     if (idx >= 0) tts.playFromIndex(idx);
   };
 
-  const leaveReader = (dest: AppView) => {
+  const leaveTo = (dest: AppView) => {
     tts.stop();
+    setSettingsOpen(false);
     setView(dest);
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F2EFE8] text-[#1C1917] dark:bg-[#0E1014] dark:text-[#E6E2D8] transition-colors duration-200">
-      {/* Top Bar — 3-Zone Contract on Library/Scanner, compact reader toolbar when reading */}
-      {view !== 'reader' ? (
-        <header className="sticky top-0 z-30 h-14 border-b border-[#E2DDD2] dark:border-[#232832] bg-[#F2EFE8]/90 dark:bg-[#0E1014]/90 backdrop-blur-md">
-          <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-8 px-4 sm:px-8">
-            {/* Zone 1: Single-line brand wordmark */}
-            <button
-              type="button"
-              onClick={() => leaveReader('library')}
-              className="font-editorial text-xl font-semibold tracking-tight text-[#1C1917] dark:text-[#F0EDE4] whitespace-nowrap shrink-0"
-            >
-              Folio
-            </button>
-
-            {/* Zone 2: Clean single-line navigation links */}
-            <nav className="hidden sm:flex items-center gap-7 text-sm font-medium text-[#666057] dark:text-[#9BA0A8]">
-              <button
-                type="button"
-                onClick={() => leaveReader('library')}
-                className={`whitespace-nowrap shrink-0 underline-offset-4 hover:text-[#1C1917] dark:hover:text-[#F0EDE4] ${
-                  view === 'library'
-                    ? 'text-[#1C1917] dark:text-[#F0EDE4] underline'
-                    : ''
-                }`}
-              >
-                Library
-              </button>
-              <button
-                type="button"
-                onClick={() => leaveReader('scanner')}
-                className={`whitespace-nowrap shrink-0 underline-offset-4 hover:text-[#1C1917] dark:hover:text-[#F0EDE4] ${
-                  view === 'scanner'
-                    ? 'text-[#1C1917] dark:text-[#F0EDE4] underline'
-                    : ''
-                }`}
-              >
-                Memory Card
-              </button>
-              {activeBook && (
-                <button
-                  type="button"
-                  onClick={() => openBook(activeBook.id)}
-                  className="whitespace-nowrap shrink-0 underline-offset-4 hover:text-[#1C1917] dark:hover:text-[#F0EDE4] hover:underline"
-                >
-                  Read Now
-                </button>
-              )}
-            </nav>
-
-            {/* Zone 3: Single primary action */}
-            <button
-              type="button"
-              onClick={() => leaveReader('scanner')}
-              className="inline-flex h-9 items-center justify-center rounded-lg bg-[#1E3A5F] dark:bg-[#8FB4D9] px-4 text-xs font-medium text-white dark:text-[#0E1014] hover:opacity-92 transition-opacity whitespace-nowrap shrink-0"
-            >
-              Import Books
-            </button>
-          </div>
-        </header>
-      ) : (
-        <header className="sticky top-0 z-30 h-13 border-b border-[#E2DDD2]/80 dark:border-[#232832] bg-[#F2EFE8]/92 dark:bg-[#0E1014]/92 backdrop-blur-md">
-          <div className="mx-auto flex h-full max-w-[1220px] items-center justify-between gap-2 px-2 sm:px-6">
-            <button
-              type="button"
-              onClick={() => leaveReader('library')}
-              aria-label="Back to library"
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[#1C1917] dark:text-[#E6E2D8] hover:bg-black/5 dark:hover:bg-white/5 whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">Library</span>
-            </button>
-
-            <p className="truncate text-center font-editorial text-sm font-medium text-[#1C1917] dark:text-[#E6E2D8] px-2">
-              {activeBook?.title}
-            </p>
-
-            <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIllustrationsOpen(true)}
-                aria-label="Search chapter drawings"
-                title="Chapter drawings"
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-[#1C1917] dark:text-[#E6E2D8] hover:bg-black/5 dark:hover:bg-white/5 whitespace-nowrap"
-              >
-                <ImagePlus className="h-4 w-4" />
-                <span className="hidden md:inline">Drawings</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => updateSettings({ theme: settings.theme === 'dark' ? 'normal' : 'dark' })}
-                aria-label={settings.theme === 'dark' ? 'Switch to normal mode' : 'Switch to dark mode'}
-                title={settings.theme === 'dark' ? 'Normal mode' : 'Dark mode'}
-                className="flex h-10 w-10 items-center justify-center rounded-lg text-[#1C1917] dark:text-[#E6E2D8] hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                {settings.theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                aria-label="Reading settings and chapters"
-                title="Settings & chapters"
-                className="flex h-10 w-10 items-center justify-center rounded-lg text-[#1C1917] dark:text-[#E6E2D8] hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <SlidersHorizontal className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </header>
+    <div className="min-h-[100dvh] w-full bg-[#F2EFE8] text-[#1C1917] dark:bg-[#0E1014] dark:text-[#E6E2D8] transition-colors duration-200">
+      {view === 'library' && (
+        <LibraryView
+          books={books}
+          theme={settings.theme}
+          onToggleTheme={() =>
+            updateSettings({ theme: settings.theme === 'dark' ? 'normal' : 'dark' })
+          }
+          onOpenBook={openBook}
+          onDeleteBook={handleDeleteBook}
+          onGoScanner={() => leaveTo('scanner')}
+        />
       )}
 
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col">
-        {view === 'library' && (
-          <LibraryView
-            books={books}
-            theme={settings.theme}
-            onToggleTheme={() =>
-              updateSettings({ theme: settings.theme === 'dark' ? 'normal' : 'dark' })
-            }
-            onOpenBook={openBook}
-            onDeleteBook={handleDeleteBook}
-            onGoScanner={() => leaveReader('scanner')}
-          />
-        )}
-
-        {view === 'scanner' && (
+      {view === 'scanner' && (
+        <div className="min-h-[100dvh] bg-[#F2EFE8] dark:bg-[#0E1014]">
+          <header className="sticky top-0 z-30 h-14 border-b border-[#E2DDD2] dark:border-[#232832] bg-[#F2EFE8]/92 dark:bg-[#0E1014]/92 backdrop-blur-md">
+            <div className="mx-auto flex h-full max-w-5xl items-center justify-between px-4 sm:px-8">
+              <button
+                type="button"
+                onClick={() => leaveTo('library')}
+                className="inline-flex h-10 items-center gap-2 text-sm font-medium text-[#1C1917] dark:text-[#E6E2D8] hover:opacity-75"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Back to covers
+              </button>
+              <span className="font-ui text-sm font-semibold tracking-tight">Folio</span>
+            </div>
+          </header>
           <MemoryCardScanner
             existingBooks={books}
             onBooksImported={handleBooksImported}
           />
-        )}
-
-        {view === 'reader' && activeBook && (
-          <div className="flex flex-1 flex-col justify-between">
-            <div className="flex flex-1 items-center justify-center py-3 sm:py-6">
-              <FoldableBookView
-                book={activeBook}
-                pages={pages}
-                currentPageIndex={currentPageIndex}
-                isSpread={isSpread}
-                settings={settings}
-                activeNarrationParagraph={
-                  tts.activeUnit
-                    ? {
-                        chapterIndex: tts.activeUnit.chapterIndex,
-                        paragraphIndex: tts.activeUnit.paragraphIndex,
-                      }
-                    : null
-                }
-                onPageIndexChange={handlePageIndexChange}
-                onParagraphTap={handleParagraphTap}
-                onOpenIllustrations={() => setIllustrationsOpen(true)}
-              />
-            </div>
-
-            <AudioBar
-              status={tts.status}
-              chapterTitle={currentPage?.chapterTitle || activeBook.chapters[0]?.title || ''}
-              currentParagraphLabel={
-                tts.activeUnit
-                  ? `Paragraph ${tts.activeUnit.paragraphIndex + 1}`
-                  : 'Ready'
-              }
-              settings={settings}
-              deviceVoices={tts.deviceVoices}
-              error={tts.error}
-              onClearError={tts.clearError}
-              onTogglePlay={() => tts.togglePlayPause(visibleStartUnitIndex)}
-              onStop={tts.stop}
-              onSkipPrev={() => tts.skipParagraph(-1)}
-              onSkipNext={() => tts.skipParagraph(1)}
-              onUpdateSettings={updateSettings}
-            />
-          </div>
-        )}
-      </div>
-
-      {/* Mobile Bottom Tab Bar (outside reader) */}
-      {view !== 'reader' && (
-        <nav
-          aria-label="Primary navigation"
-          className="sm:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-3 h-15 border-t border-[#E2DDD2] dark:border-[#232832] bg-[#FBF9F4]/95 dark:bg-[#14171D]/95 backdrop-blur-md pb-safe"
-        >
-          <button
-            type="button"
-            onClick={() => leaveReader('library')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
-              view === 'library'
-                ? 'text-[#1E3A5F] dark:text-[#8FB4D9]'
-                : 'text-[#666057] dark:text-[#9BA0A8]'
-            }`}
-          >
-            <Library className="h-5 w-5" />
-            Library
-          </button>
-          <button
-            type="button"
-            onClick={() => leaveReader('scanner')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
-              view === 'scanner'
-                ? 'text-[#1E3A5F] dark:text-[#8FB4D9]'
-                : 'text-[#666057] dark:text-[#9BA0A8]'
-            }`}
-          >
-            <HardDrive className="h-5 w-5" />
-            SD Card
-          </button>
-          <button
-            type="button"
-            onClick={() => activeBook && openBook(activeBook.id)}
-            className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-[#666057] dark:text-[#9BA0A8]"
-          >
-            <BookOpen className="h-5 w-5" />
-            Read
-          </button>
-        </nav>
+        </div>
       )}
 
-      {/* Drawers & Sheets */}
+      {view === 'reader' && activeBook && (
+        <FoldableBookView
+          book={activeBook}
+          pages={pages}
+          currentPageIndex={currentPageIndex}
+          isSpread={isSpread}
+          settings={settings}
+          activeNarrationParagraph={
+            tts.activeUnit
+              ? {
+                  chapterIndex: tts.activeUnit.chapterIndex,
+                  paragraphIndex: tts.activeUnit.paragraphIndex,
+                }
+              : null
+          }
+          onPageIndexChange={handlePageIndexChange}
+          onParagraphTap={handleParagraphTap}
+          onRevealControls={() => setSettingsOpen(true)}
+        />
+      )}
+
+      {/* Unified Swipe-Up Reader Sheet (all settings, TTS narration, TOC, drawings, covers) */}
       {activeBook && (
         <>
           <ReaderSettingsSheet
             open={settingsOpen}
             book={activeBook}
             currentChapterIndex={currentChapterIndex}
+            currentPageIndex={currentPageIndex}
+            totalPages={pages.length}
             settings={settings}
+            ttsStatus={tts.status}
+            ttsLabel={
+              tts.activeUnit
+                ? `Paragraph ${tts.activeUnit.paragraphIndex + 1} · ${
+                    settings.ttsEngine === 'studio' ? 'Studio' : 'Device'
+                  }`
+                : `${settings.ttsEngine === 'studio' ? 'Studio Voice' : 'Device Voice'}`
+            }
+            deviceVoices={tts.deviceVoices}
+            ttsError={tts.error}
+            onClearTtsError={tts.clearError}
+            onTogglePlay={() => tts.togglePlayPause(visibleStartUnitIndex)}
+            onStopTts={tts.stop}
+            onSkipPrev={() => tts.skipParagraph(-1)}
+            onSkipNext={() => tts.skipParagraph(1)}
             onClose={() => setSettingsOpen(false)}
             onUpdateSettings={updateSettings}
             onSelectChapter={handleSelectChapter}
+            onScrubPage={handlePageIndexChange}
+            onOpenIllustrations={() => setIllustrationsOpen(true)}
+            onGoLibrary={() => leaveTo('library')}
+            onGoScanner={() => leaveTo('scanner')}
           />
           <IllustrationsDrawer
             open={illustrationsOpen}
@@ -574,17 +431,15 @@ export default function App() {
         </>
       )}
 
-      {/* Quiet Toast Notification */}
       {toast && (
-        <div className="fixed top-18 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-[#1C1917] dark:bg-[#E6E2D8] px-4 py-2.5 text-xs font-medium text-[#FBF9F4] dark:text-[#111419] shadow-lg whitespace-nowrap">
+        <div className="fixed top-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#1C1917] dark:bg-white px-4 py-2 text-xs font-medium text-white dark:text-[#111419] shadow-xl whitespace-nowrap">
           {toast}
         </div>
       )}
 
-      {/* Subtle Offline Notice */}
-      {!isOnline && (
-        <div className="fixed bottom-20 left-4 z-40 rounded-lg border border-[#D6CEBE] dark:border-[#3A404D] bg-[#FBF9F4] dark:bg-[#181B21] px-3 py-1.5 text-xs text-[#666057] dark:text-[#9BA0A8] shadow-md">
-          Offline mode · Library & device narration available
+      {!isOnline && view !== 'reader' && (
+        <div className="fixed bottom-12 left-4 z-40 rounded-full border border-white/15 bg-black/65 px-3 py-1 text-[11px] text-white/90 backdrop-blur-md">
+          Offline · Local library ready
         </div>
       )}
     </div>

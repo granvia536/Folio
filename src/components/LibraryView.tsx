@@ -1,15 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BookOpen,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  FolderSearch,
+  Grid2X2,
   HardDrive,
+  Layers,
   Moon,
   Sun,
   Trash2,
   X,
 } from 'lucide-react';
 import type { Book, ThemeMode } from '../types';
-import { estimateReadingMinutes, getBookProgressPercent } from '../utils/pagination';
+import { getBookProgressPercent } from '../utils/pagination';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface LibraryViewProps {
@@ -21,36 +25,57 @@ interface LibraryViewProps {
   onGoScanner: () => void;
 }
 
-const BookCoverThumb: React.FC<{ book: Book; className?: string }> = ({ book, className = '' }) => {
+/**
+ * Full-bleed cover surface: uses the book's actual cover artwork when present,
+ * or renders a rich, tactile linen hardcover artwork canvas with subtle geometric embossing.
+ */
+const FullCoverArt: React.FC<{ book: Book }> = ({ book }) => {
   const [imgErr, setImgErr] = useState(false);
 
   if (book.coverUrl && !imgErr) {
     return (
-      <img
-        src={book.coverUrl}
-        alt={book.title}
-        referrerPolicy="no-referrer"
-        onError={() => setImgErr(true)}
-        className={`h-full w-full object-cover ${className}`}
-      />
+      <>
+        {/* Ambient blurred backdrop so portrait covers feel full-bleed on wide desktop screens */}
+        <img
+          src={book.coverUrl}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-55 dark:opacity-45"
+        />
+        <img
+          src={book.coverUrl}
+          alt={book.title}
+          referrerPolicy="no-referrer"
+          onError={() => setImgErr(true)}
+          className="relative z-10 h-full w-full object-cover md:object-contain md:py-16 md:drop-shadow-[0_32px_64px_rgba(0,0,0,0.52)]"
+        />
+      </>
     );
   }
 
   return (
     <div
-      className={`flex h-full w-full flex-col justify-between p-5 text-[#F7F4EE] ${className}`}
-      style={{ backgroundColor: book.accentColor }}
+      className="relative flex h-full w-full items-center justify-center overflow-hidden"
+      style={{
+        background: `radial-gradient(circle at 32% 24%, rgba(255,255,255,0.14), transparent 52%), linear-gradient(155deg, ${book.accentColor} 0%, #0E1116 100%)`,
+      }}
     >
-      <span className="text-[10px] tracking-[0.14em] uppercase opacity-75 font-ui">
-        {book.format}
-      </span>
-      <div>
-        <p className="font-editorial text-lg leading-tight font-semibold line-clamp-3">
-          {book.title}
-        </p>
-        <div className="my-2.5 h-px w-8 bg-white/35" />
-        <p className="text-xs opacity-80 truncate">{book.author}</p>
-      </div>
+      {/* Subtle geometric folio ornament */}
+      <svg
+        viewBox="0 0 320 420"
+        aria-hidden="true"
+        className="h-[58%] max-h-[420px] w-auto opacity-30 text-[#F7F4EE]"
+        fill="none"
+        stroke="currentColor"
+      >
+        <rect x="24" y="24" width="272" height="372" rx="4" strokeWidth="1.2" />
+        <rect x="38" y="38" width="244" height="344" rx="2" strokeWidth="0.6" strokeDasharray="3 4" />
+        <circle cx="160" cy="186" r="56" strokeWidth="1" />
+        <circle cx="160" cy="186" r="34" strokeWidth="0.7" />
+        <path d="M160 108 V264 M82 186 H238" strokeWidth="0.7" />
+        <path d="M118 144 L202 228 M202 144 L118 228" strokeWidth="0.5" />
+      </svg>
     </div>
   );
 };
@@ -63,8 +88,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onDeleteBook,
   onGoScanner,
 }) => {
-  const [filter, setFilter] = useState<'all' | 'imported' | 'classic'>('all');
+  const [viewMode, setViewMode] = useState<'carousel' | 'grid'>('carousel');
+  const [activeSlide, setActiveSlide] = useState(0);
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const scrollerRef = useRef<HTMLDivElement>(null);
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
   const sorted = useMemo(
@@ -72,181 +99,170 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     [books]
   );
 
-  const featured = sorted[0];
+  // Total slides includes a serene final "Scan memory card" card at the end
+  const totalSlides = sorted.length + 1;
 
-  const shelfBooks = useMemo(() => {
-    if (filter === 'all') return sorted;
-    return sorted.filter((b) => b.sourceType === filter);
-  }, [filter, sorted]);
+  // Sync active slide indicator on native horizontal swipe/scroll
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || viewMode !== 'carousel') return;
+    let raf = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const w = el.clientWidth || 1;
+        const idx = Math.round(el.scrollLeft / w);
+        setActiveSlide(Math.max(0, Math.min(totalSlides - 1, idx)));
+      });
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(raf);
+      el.removeEventListener('scroll', onScroll);
+    };
+  }, [totalSlides, viewMode]);
+
+  const scrollToSlide = (idx: number) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const clamped = Math.max(0, Math.min(totalSlides - 1, idx));
+    el.scrollTo({ left: clamped * el.clientWidth, behavior: 'smooth' });
+    setActiveSlide(clamped);
+  };
+
+  // Arrow key navigation across full-screen covers on desktop
+  useEffect(() => {
+    if (viewMode !== 'carousel') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') scrollToSlide(activeSlide + 1);
+      else if (e.key === 'ArrowLeft') scrollToSlide(activeSlide - 1);
+      else if (e.key === 'Enter' && sorted[activeSlide]) {
+        onOpenBook(sorted[activeSlide].id);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeSlide, onOpenBook, sorted, viewMode]);
 
   return (
-    <main className="mx-auto max-w-6xl px-4 sm:px-8 py-6 sm:py-10 pb-24 sm:pb-14">
-      {/* Utility row below Top Bar (theme toggle + Android install prompt) */}
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-        <p className="text-xs sm:text-sm text-[#666057] dark:text-[#9BA0A8]">
-          {books.length} volume{books.length === 1 ? '' : 's'} · Ready offline
-        </p>
-        <div className="flex items-center gap-2.5">
+    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#0E1014] text-white">
+      {/* Whisper-quiet floating top bar */}
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-4 sm:px-7 pt-[max(1rem,env(safe-area-inset-top))] pb-6 bg-gradient-to-b from-black/60 via-black/22 to-transparent">
+        <span className="pointer-events-auto font-ui text-base font-semibold tracking-tight text-white/95 drop-shadow-xs">
+          Folio
+        </span>
+
+        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
           {!isInstalled && isInstallable && (
             <button
               type="button"
               onClick={install}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#DCD6C9] dark:border-[#2E3440] px-3.5 text-xs font-medium text-[#1C1917] dark:text-[#E6E2D8] hover:bg-black/[0.03] dark:hover:bg-white/[0.04] whitespace-nowrap"
+              aria-label="Install app on phone"
+              title="Install on phone"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white/90 backdrop-blur-md transition-colors hover:bg-black/55"
             >
-              <Download className="h-3.5 w-3.5" />
-              Install on phone
+              <Download className="h-4 w-4" />
             </button>
           )}
           {!isInstalled && !isInstallable && isIOS && (
             <button
               type="button"
               onClick={() => setShowIOSGuide(true)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#DCD6C9] dark:border-[#2E3440] px-3.5 text-xs font-medium text-[#1C1917] dark:text-[#E6E2D8] hover:bg-black/[0.03] dark:hover:bg-white/[0.04] whitespace-nowrap"
+              aria-label="Add to home screen"
+              title="Add to home screen"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white/90 backdrop-blur-md transition-colors hover:bg-black/55"
             >
-              Add to home screen
+              <Download className="h-4 w-4" />
             </button>
           )}
           <button
             type="button"
-            onClick={onToggleTheme}
-            className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#DCD6C9] dark:border-[#2E3440] bg-[#FBF9F4] dark:bg-[#181B21] px-3.5 text-xs font-medium text-[#1C1917] dark:text-[#E6E2D8] hover:bg-white dark:hover:bg-[#22262F] whitespace-nowrap"
+            onClick={() => setViewMode((m) => (m === 'carousel' ? 'grid' : 'carousel'))}
+            aria-label={viewMode === 'carousel' ? 'View all books grid' : 'View full-screen covers'}
+            title={viewMode === 'carousel' ? 'Grid view' : 'Full-screen covers'}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white/90 backdrop-blur-md transition-colors hover:bg-black/55"
           >
-            {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            {theme === 'dark' ? 'Normal mode' : 'Dark mode'}
+            {viewMode === 'carousel' ? <Grid2X2 className="h-4 w-4" /> : <Layers className="h-4 w-4" />}
           </button>
-        </div>
-      </div>
-
-      {/* Hero Featured Continue Reading */}
-      {featured && (
-        <section className="mb-12 grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-10 items-stretch rounded-2xl border border-[#E2DDD2] dark:border-[#262B34] bg-[#FBF9F4] dark:bg-[#181B21] p-6 sm:p-9">
-          <div className="md:col-span-4 flex justify-center md:justify-start">
-            <button
-              type="button"
-              onClick={() => onOpenBook(featured.id)}
-              className="group relative aspect-[3/4] w-48 sm:w-56 md:w-full max-w-[260px] overflow-hidden rounded-md shadow-xl transition-transform duration-300 hover:-translate-y-1"
-            >
-              <BookCoverThumb book={featured} />
-            </button>
-          </div>
-
-          <div className="md:col-span-8 flex flex-col justify-between">
-            <div>
-              <p className="text-xs text-[#666057] dark:text-[#9BA0A8] mb-2">
-                {featured.lastReadAt ? 'Continue reading' : 'Recently added'}
-                <span aria-hidden="true"> · </span>
-                {featured.author}
-                <span aria-hidden="true"> · </span>
-                {featured.format}
-              </p>
-              <h1 className="font-editorial text-3xl sm:text-4xl lg:text-[42px] font-semibold leading-[1.12] tracking-tight text-[#1C1917] dark:text-[#F0EDE4] text-balance">
-                {featured.title}
-              </h1>
-              {featured.description && (
-                <p className="mt-4 max-w-xl text-sm sm:text-base leading-relaxed text-[#666057] dark:text-[#9BA0A8]">
-                  {featured.description}
-                </p>
-              )}
-
-              <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#666057] dark:text-[#9BA0A8]">
-                <span className="tabular-nums">{featured.chapters.length} chapters</span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">{estimateReadingMinutes(featured.totalWords)} min read</span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">{getBookProgressPercent(featured)}% complete</span>
-              </div>
-
-              <div className="mt-3 h-1 w-full max-w-md overflow-hidden rounded-full bg-[#EAE4D9] dark:bg-[#262B34]">
-                <div
-                  className="h-full bg-[#1E3A5F] dark:bg-[#8FB4D9] transition-all"
-                  style={{ width: `${Math.max(4, getBookProgressPercent(featured))}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => onOpenBook(featured.id)}
-                className="inline-flex h-12 items-center gap-2 rounded-lg bg-[#1E3A5F] dark:bg-[#8FB4D9] px-6 text-sm font-medium text-white dark:text-[#0E1014] transition-opacity hover:opacity-92 active:scale-[0.99] whitespace-nowrap"
-              >
-                <BookOpen className="h-4 w-4" />
-                Open book
-              </button>
-              <button
-                type="button"
-                onClick={onGoScanner}
-                className="inline-flex h-12 items-center gap-2 rounded-lg border border-[#DCD6C9] dark:border-[#2E3440] px-5 text-sm font-medium text-[#1C1917] dark:text-[#E6E2D8] hover:bg-black/[0.03] dark:hover:bg-white/[0.04] whitespace-nowrap"
-              >
-                <HardDrive className="h-4 w-4" />
-                Scan memory card
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Shelf Filter Row */}
-      <div className="mb-6 flex items-center justify-between gap-4 border-b border-[#E2DDD2] dark:border-[#262B34] pb-3.5">
-        <h2 className="font-editorial text-2xl font-medium text-[#1C1917] dark:text-[#F0EDE4]">
-          Your shelf
-        </h2>
-        <div className="flex items-center gap-1 rounded-lg bg-[#EAE4D9] dark:bg-[#1E222A] p-1">
-          {[
-            { id: 'all' as const, label: 'All' },
-            { id: 'imported' as const, label: 'Imported' },
-            { id: 'classic' as const, label: 'Classics' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                filter === tab.id
-                  ? 'bg-white dark:bg-[#313744] text-[#1C1917] dark:text-[#F0EDE4] shadow-xs'
-                  : 'text-[#666057] dark:text-[#9BA0A8] hover:text-[#1C1917] dark:hover:text-[#E6E2D8]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Book Grid */}
-      {shelfBooks.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[#D6CEBE] dark:border-[#2E3440] py-16 px-6 text-center">
-          <HardDrive className="mx-auto h-8 w-8 text-[#8E877C]" />
-          <h3 className="mt-3 font-editorial text-xl text-[#1C1917] dark:text-[#F0EDE4]">
-            No imported books yet
-          </h3>
-          <p className="mt-1.5 text-sm text-[#666057] dark:text-[#9BA0A8]">
-            Scan your Android memory card or pick EPUB, PDF, FB2, or TXT files to add them here.
-          </p>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to normal reading mode' : 'Switch to dark reading mode'}
+            title={theme === 'dark' ? 'Normal mode' : 'Dark mode'}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white/90 backdrop-blur-md transition-colors hover:bg-black/55"
+          >
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
           <button
             type="button"
             onClick={onGoScanner}
-            className="mt-5 inline-flex h-11 items-center gap-2 rounded-lg bg-[#1E3A5F] dark:bg-[#8FB4D9] px-5 text-sm font-medium text-white dark:text-[#0E1014]"
+            aria-label="Scan memory card"
+            title="Scan memory card"
+            className="flex h-10 items-center gap-1.5 rounded-full bg-white/92 px-3.5 text-xs font-medium text-[#111419] backdrop-blur-md transition-transform active:scale-95 hover:bg-white whitespace-nowrap"
           >
-            Scan memory card
+            <HardDrive className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">SD Card</span>
           </button>
         </div>
-      ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 sm:gap-x-7 sm:gap-y-10">
-          {shelfBooks.map((book) => {
-            const pct = getBookProgressPercent(book);
-            const platesCount = book.chapters.reduce((acc, c) => acc + c.illustrations.length, 0);
-            return (
-              <article key={book.id} className="group flex flex-col">
-                <div className="relative aspect-[3/4] w-full overflow-hidden rounded-md border border-[#E2DDD2]/80 dark:border-[#2A2F38] bg-[#ECE7DC] dark:bg-[#14171D] shadow-sm transition-all duration-300 group-hover:-translate-y-1 group-hover:shadow-md">
+      </header>
+
+      {viewMode === 'carousel' ? (
+        <>
+          {/* Full-screen Horizontal Swipeable Cover Gallery */}
+          <div
+            ref={scrollerRef}
+            className="scrollbar-none flex h-[100dvh] w-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden scroll-smooth"
+          >
+            {sorted.map((book) => {
+              const pct = getBookProgressPercent(book);
+              const plates = book.chapters.reduce((acc, ch) => acc + ch.illustrations.length, 0);
+              return (
+                <article
+                  key={book.id}
+                  className="relative h-[100dvh] w-full shrink-0 snap-center snap-always overflow-hidden bg-[#0E1014]"
+                >
                   <button
                     type="button"
                     onClick={() => onOpenBook(book.id)}
-                    className="h-full w-full block text-left"
-                    aria-label={`Open ${book.title}`}
+                    aria-label={`Read ${book.title} by ${book.author}`}
+                    className="group relative block h-full w-full text-left focus:outline-none"
                   >
-                    <BookCoverThumb book={book} />
+                    <FullCoverArt book={book} />
+
+                    {/* Measured bottom scrim for crisp non-serif title legibility */}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[44%] bg-gradient-to-t from-black/92 via-black/52 to-transparent" />
+
+                    {/* Neat non-serif title & quiet metadata anchored at bottom */}
+                    <div className="absolute inset-x-0 bottom-0 z-20 px-6 sm:px-12 pb-[max(2.6rem,calc(env(safe-area-inset-bottom)+2.1rem))]">
+                      <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
+                        <h2 className="font-ui text-2xl sm:text-4xl font-semibold tracking-tight leading-[1.15] text-white text-balance drop-shadow-sm">
+                          {book.title}
+                        </h2>
+                        <p className="mt-2 font-ui text-xs sm:text-sm font-normal text-white/75 tracking-wide">
+                          {book.author}
+                          <span aria-hidden="true"> · </span>
+                          {book.format}
+                          <span aria-hidden="true"> · </span>
+                          <span className="tabular-nums">{pct}%</span>
+                          {plates > 0 && (
+                            <>
+                              <span aria-hidden="true"> · </span>
+                              <span>{plates} plate{plates > 1 ? 's' : ''}</span>
+                            </>
+                          )}
+                        </p>
+
+                        {/* Hair-thin progress track */}
+                        <div className="mt-4 h-[2px] w-28 sm:w-36 overflow-hidden rounded-full bg-white/22">
+                          <div
+                            className="h-full bg-white/90 transition-all"
+                            style={{ width: `${Math.max(pct > 0 ? 6 : 0, pct)}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </button>
+
                   {book.sourceType === 'imported' && (
                     <button
                       type="button"
@@ -255,62 +271,151 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                         onDeleteBook(book.id);
                       }}
                       aria-label={`Remove ${book.title}`}
-                      className="absolute top-2 right-2 flex h-9 w-9 items-center justify-center rounded-md bg-black/55 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity hover:bg-red-700"
+                      className="absolute bottom-[max(2.6rem,calc(env(safe-area-inset-bottom)+2.1rem))] right-5 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white/80 backdrop-blur-md hover:bg-red-700/85 hover:text-white transition-colors"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
                   )}
-                </div>
+                </article>
+              );
+            })}
 
-                <button
-                  type="button"
-                  onClick={() => onOpenBook(book.id)}
-                  className="mt-3 text-left"
-                >
-                  <h3 className="font-editorial text-base font-semibold leading-snug text-[#1C1917] dark:text-[#F0EDE4] line-clamp-2 group-hover:text-[#1E3A5F] dark:group-hover:text-[#8FB4D9] transition-colors">
-                    {book.title}
-                  </h3>
-                  <p className="mt-1 truncate text-xs text-[#666057] dark:text-[#9BA0A8]">
-                    {book.author}
-                  </p>
-                  <p className="mt-1 text-[11px] text-[#7D766B] dark:text-[#828894] tabular-nums">
-                    {book.format} · {pct}%{platesCount > 0 ? ` · ${platesCount} plate${platesCount > 1 ? 's' : ''}` : ''}
-                  </p>
-                </button>
-              </article>
-            );
-          })}
-        </div>
+            {/* Final full-screen slide: Import from Android Memory Card */}
+            <article className="relative flex h-[100dvh] w-full shrink-0 snap-center snap-always flex-col items-center justify-center bg-gradient-to-br from-[#182231] via-[#12161E] to-[#0B0D11] px-8 text-center">
+              <button
+                type="button"
+                onClick={onGoScanner}
+                className="group flex flex-col items-center justify-center"
+              >
+                <div className="flex h-20 w-20 items-center justify-center rounded-2xl border border-white/15 bg-white/[0.06] text-white/90 transition-transform duration-300 group-hover:scale-105">
+                  <FolderSearch className="h-9 w-9" />
+                </div>
+                <h2 className="mt-7 font-ui text-2xl sm:text-3xl font-semibold tracking-tight text-white text-balance">
+                  Add books from your phone
+                </h2>
+                <p className="mt-2.5 max-w-sm font-ui text-sm text-white/65 leading-relaxed">
+                  Scan your SD card, Download, or Books folder for EPUB, PDF, FB2, TXT, Markdown, and HTML files.
+                </p>
+                <span className="mt-7 inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 font-ui text-sm font-medium text-[#111419] transition-transform active:scale-95">
+                  <HardDrive className="h-4 w-4" />
+                  Scan memory card
+                </span>
+              </button>
+            </article>
+          </div>
+
+          {/* Desktop left/right cover step arrows */}
+          {activeSlide > 0 && (
+            <button
+              type="button"
+              onClick={() => scrollToSlide(activeSlide - 1)}
+              aria-label="Previous book cover"
+              className="hidden md:flex fixed left-6 top-1/2 z-30 h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-black/35 text-white/90 backdrop-blur-md transition-all hover:bg-black/60 active:scale-95"
+            >
+              <ChevronLeft className="h-6 w-6" />
+            </button>
+          )}
+          {activeSlide < totalSlides - 1 && (
+            <button
+              type="button"
+              onClick={() => scrollToSlide(activeSlide + 1)}
+              aria-label="Next book cover"
+              className="hidden md:flex fixed right-6 top-1/2 z-30 h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-black/35 text-white/90 backdrop-blur-md transition-all hover:bg-black/60 active:scale-95"
+            >
+              <ChevronRight className="h-6 w-6" />
+            </button>
+          )}
+
+          {/* Subtle bottom slide indicators */}
+          <div
+            aria-label="Cover position"
+            className="pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 flex items-center justify-center gap-1.5"
+          >
+            {Array.from({ length: totalSlides }).map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => scrollToSlide(idx)}
+                aria-label={idx < sorted.length ? `Jump to ${sorted[idx].title}` : 'Jump to memory card scanner'}
+                className={`pointer-events-auto h-[3px] rounded-full transition-all duration-300 ${
+                  idx === activeSlide ? 'w-7 bg-white' : 'w-2 bg-white/35 hover:bg-white/60'
+                }`}
+              />
+            ))}
+          </div>
+        </>
+      ) : (
+        /* Optional All-Books Grid for large libraries */
+        <main className="h-[100dvh] overflow-y-auto bg-[#F2EFE8] dark:bg-[#0E1014] px-4 sm:px-8 pt-20 pb-12 text-[#1C1917] dark:text-[#E6E2D8]">
+          <div className="mx-auto max-w-6xl">
+            <h1 className="font-ui text-2xl font-semibold tracking-tight mb-6">All Books ({sorted.length})</h1>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5 sm:gap-6">
+              {sorted.map((book) => {
+                const pct = getBookProgressPercent(book);
+                return (
+                  <article key={book.id} className="group flex flex-col">
+                    <button
+                      type="button"
+                      onClick={() => onOpenBook(book.id)}
+                      className="relative aspect-[3/4] w-full overflow-hidden rounded-lg bg-[#1A1E26] shadow-md transition-transform duration-200 group-hover:-translate-y-1"
+                    >
+                      {book.coverUrl ? (
+                        <img
+                          src={book.coverUrl}
+                          alt={book.title}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div
+                          className="h-full w-full flex flex-col justify-end p-4 text-left text-white"
+                          style={{
+                            background: `linear-gradient(155deg, ${book.accentColor} 0%, #0E1116 100%)`,
+                          }}
+                        >
+                          <p className="font-ui text-sm font-semibold leading-snug line-clamp-3">
+                            {book.title}
+                          </p>
+                        </div>
+                      )}
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/82 via-black/35 to-transparent p-3 pt-8 text-left">
+                        <p className="font-ui text-xs font-medium text-white line-clamp-2 leading-tight">
+                          {book.title}
+                        </p>
+                        <p className="mt-0.5 font-ui text-[10px] text-white/75 truncate tabular-nums">
+                          {book.author} · {pct}%
+                        </p>
+                      </div>
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        </main>
       )}
 
       {showIOSGuide && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
           onClick={() => setShowIOSGuide(false)}
         >
           <div
-            className="w-full max-w-sm rounded-xl border border-[#E2DDD2] dark:border-[#2A2F38] bg-[#FBF9F4] dark:bg-[#181B21] p-6 shadow-xl"
+            className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#181B21] p-6 text-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-3">
-              <h3 className="font-editorial text-lg font-semibold text-[#1C1917] dark:text-[#F0EDE4]">
-                Add to home screen
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(false)}
-                className="p-1 text-[#666057]"
-                aria-label="Close"
-              >
-                <X className="h-4 w-4" />
+              <h3 className="font-ui text-base font-semibold">Add to home screen</h3>
+              <button type="button" onClick={() => setShowIOSGuide(false)} aria-label="Close">
+                <X className="h-4 w-4 text-white/70" />
               </button>
             </div>
-            <p className="text-sm leading-relaxed text-[#666057] dark:text-[#9BA0A8]">
+            <p className="font-ui text-sm leading-relaxed text-white/75">
               Tap the Share icon in your browser toolbar, then choose <strong>Add to Home Screen</strong> to use Folio as a full-screen offline reader.
             </p>
           </div>
         </div>
       )}
-    </main>
+    </div>
   );
 };

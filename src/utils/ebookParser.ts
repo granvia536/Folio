@@ -150,24 +150,79 @@ function extractParagraphsFromHtml(htmlString: string): { title: string; paragra
   const parser = new DOMParser();
   const doc = parser.parseFromString(htmlString, 'text/html');
 
-  // Remove script/style/nav boilerplate
-  doc.querySelectorAll('script, style, nav, head').forEach((el) => el.remove());
+  // Remove non-content elements
+  doc.querySelectorAll('script, style, nav, head, svg, noscript').forEach((el) => el.remove());
 
   const headingEl = doc.querySelector('h1, h2, h3');
   const title = headingEl ? cleanText(headingEl.textContent || '') : '';
 
-  const blocks: string[] = [];
-  const candidates = doc.querySelectorAll('p, blockquote, h2, h3, li');
-  candidates.forEach((el) => {
-    // Avoid duplicating nested paragraphs inside blockquotes
-    if (el.tagName === 'BLOCKQUOTE' && el.querySelector('p')) return;
-    if (el === headingEl) return;
-    const text = cleanText(el.textContent || '');
-    if (text.length >= 2) {
-      blocks.push(text);
-    }
-  });
+  const BLOCK_TAGS = new Set([
+    'P', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'PRE', 'DT', 'DD',
+  ]);
+  const CONTAINER_TAGS = new Set(['DIV', 'SECTION', 'ARTICLE', 'MAIN', 'ASIDE', 'BODY', 'CENTER']);
 
+  const blocks: string[] = [];
+
+  const hasBlockChild = (el: Element): boolean => {
+    for (const child of Array.from(el.children)) {
+      if (BLOCK_TAGS.has(child.tagName) || hasBlockChild(child)) return true;
+    }
+    return false;
+  };
+
+  const walk = (node: Element) => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const txt = cleanText(child.textContent || '');
+        if (txt.length >= 2 && node === doc.body) {
+          blocks.push(txt);
+        }
+        continue;
+      }
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      const el = child as Element;
+      if (el === headingEl) continue;
+
+      if (BLOCK_TAGS.has(el.tagName)) {
+        if (hasBlockChild(el)) {
+          walk(el);
+        } else {
+          const text = cleanText(el.textContent || '');
+          if (text.length >= 2) blocks.push(text);
+        }
+      } else if (CONTAINER_TAGS.has(el.tagName)) {
+        if (hasBlockChild(el)) {
+          walk(el);
+        } else {
+          const html = el.innerHTML || '';
+          if (/<br\s*\/?>/i.test(html)) {
+            html
+              .split(/<br\s*\/?>/i)
+              .map((chunk) => {
+                const tmp = parser.parseFromString(chunk, 'text/html');
+                return cleanText(tmp.body.textContent || '');
+              })
+              .filter((t) => t.length >= 2)
+              .forEach((t) => blocks.push(t));
+          } else {
+            const text = cleanText(el.textContent || '');
+            if (text.length >= 2) blocks.push(text);
+          }
+        }
+      } else if (el.tagName === 'BR') {
+        continue;
+      } else {
+        const text = cleanText(el.textContent || '');
+        if (text.length >= 2) blocks.push(text);
+      }
+    }
+  };
+
+  if (doc.body) {
+    walk(doc.body);
+  }
+
+  // Final safety fallback if HTML was non-standard
   if (blocks.length === 0 && doc.body) {
     const raw = doc.body.textContent || '';
     raw
@@ -177,7 +232,15 @@ function extractParagraphsFromHtml(htmlString: string): { title: string; paragra
       .forEach((p) => blocks.push(p));
   }
 
-  return { title, paragraphs: blocks };
+  // Deduplicate exact adjacent repeats
+  const deduped: string[] = [];
+  for (const b of blocks) {
+    if (deduped[deduped.length - 1] !== b) {
+      deduped.push(b);
+    }
+  }
+
+  return { title, paragraphs: deduped };
 }
 
 function mimeFromName(pathName: string): string {
@@ -189,25 +252,39 @@ function mimeFromName(pathName: string): string {
   return 'image/jpeg';
 }
 
+function findZipFile(zip: JSZip, targetPath: string): JSZip.JSZipObject | null {
+  const direct = zip.file(targetPath);
+  if (direct) return direct;
+  const normalized = targetPath.replace(/\\/g, '/').replace(/^\//, '').toLowerCase();
+  const decoded = decodeURIComponent(normalized);
+  for (const name of Object.keys(zip.files)) {
+    const key = name.replace(/\\/g, '/').toLowerCase();
+    if (key === normalized || key === decoded) {
+      return zip.files[name];
+    }
+  }
+  return null;
+}
+
 async function parseEpub(file: File, folderPath?: string): Promise<Book> {
   const buffer = await file.arrayBuffer();
   const zip = await JSZip.loadAsync(buffer);
 
   // Locate OPF path from META-INF/container.xml
-  const containerEntry = zip.file('META-INF/container.xml');
+  const containerEntry = findZipFile(zip, 'META-INF/container.xml');
   if (!containerEntry) {
     throw new Error('Invalid EPUB: missing container.xml');
   }
   const containerXml = await containerEntry.async('text');
   const xmlParser = new DOMParser();
   const containerDoc = xmlParser.parseFromString(containerXml, 'application/xml');
-  const rootfileEl = containerDoc.querySelector('rootfile');
+  const rootfileEl = containerDoc.getElementsByTagName('rootfile')[0] || containerDoc.querySelector('rootfile');
   const opfPath = rootfileEl?.getAttribute('full-path');
   if (!opfPath) {
     throw new Error('Invalid EPUB: could not locate package OPF file');
   }
 
-  const opfEntry = zip.file(opfPath);
+  const opfEntry = findZipFile(zip, opfPath);
   if (!opfEntry) {
     throw new Error(`Invalid EPUB: missing ${opfPath}`);
   }
@@ -226,9 +303,9 @@ async function parseEpub(file: File, folderPath?: string): Promise<Book> {
   const author = getMetaText(['dc:creator', 'creator']) || 'Unknown author';
   const description = getMetaText(['dc:description', 'description']) || undefined;
 
-  // Build manifest map
+  // Build namespace-safe manifest map
   const manifest = new Map<string, { href: string; mediaType: string; properties: string }>();
-  const itemEls = opfDoc.querySelectorAll('manifest > item');
+  const itemEls = Array.from(opfDoc.getElementsByTagName('item'));
   itemEls.forEach((item) => {
     const id = item.getAttribute('id');
     const href = item.getAttribute('href');
@@ -250,7 +327,8 @@ async function parseEpub(file: File, folderPath?: string): Promise<Book> {
     }
   });
   if (!coverHref) {
-    const metaCover = opfDoc.querySelector('meta[name="cover"]');
+    const metas = Array.from(opfDoc.getElementsByTagName('meta'));
+    const metaCover = metas.find((m) => m.getAttribute('name') === 'cover');
     const coverId = metaCover?.getAttribute('content');
     if (coverId && manifest.has(coverId)) {
       coverHref = manifest.get(coverId)!.href;
@@ -265,16 +343,16 @@ async function parseEpub(file: File, folderPath?: string): Promise<Book> {
   }
   if (coverHref) {
     const resolvedCover = resolveZipPath(opfPath, coverHref);
-    const coverFile = zip.file(resolvedCover);
+    const coverFile = findZipFile(zip, resolvedCover);
     if (coverFile) {
       const b64 = await coverFile.async('base64');
       coverUrl = `data:${mimeFromName(resolvedCover)};base64,${b64}`;
     }
   }
 
-  // Extract chapters along spine
+  // Extract chapters along spine (namespace-safe)
   const spineIds: string[] = [];
-  opfDoc.querySelectorAll('spine > itemref').forEach((ref) => {
+  Array.from(opfDoc.getElementsByTagName('itemref')).forEach((ref) => {
     const idref = ref.getAttribute('idref');
     if (idref) spineIds.push(idref);
   });
@@ -284,7 +362,7 @@ async function parseEpub(file: File, folderPath?: string): Promise<Book> {
     const item = manifest.get(id);
     if (!item) continue;
     const itemPath = resolveZipPath(opfPath, item.href);
-    const entry = zip.file(itemPath);
+    const entry = findZipFile(zip, itemPath);
     if (!entry) continue;
     const xhtml = await entry.async('text');
     const parsed = extractParagraphsFromHtml(xhtml);
@@ -297,10 +375,9 @@ async function parseEpub(file: File, folderPath?: string): Promise<Book> {
       const src = imgs[imgIdx].getAttribute('src');
       if (!src || src.startsWith('http')) continue;
       const imgPath = resolveZipPath(itemPath, src);
-      const imgFile = zip.file(imgPath);
+      const imgFile = findZipFile(zip, imgPath);
       if (imgFile) {
         const b64 = await imgFile.async('base64');
-        // Skip tiny icons or massive >2MB inline assets
         if (b64.length > 4000 && b64.length < 2_500_000) {
           illustrations.push({
             id: makeId('emb'),
@@ -315,8 +392,8 @@ async function parseEpub(file: File, folderPath?: string): Promise<Book> {
     }
 
     const words = countWords(parsed.paragraphs);
-    // Skip empty or ultra-short cover/nav stubs
-    if (words < 20 && illustrations.length === 0) continue;
+    // Keep any meaningful section or illustrated plate
+    if (words < 5 && illustrations.length === 0) continue;
 
     chapters.push({
       id: makeId('ch'),
@@ -376,43 +453,59 @@ async function parsePdf(file: File, folderPath?: string): Promise<Book> {
     // ignore missing metadata
   }
 
-  const pagesPerChapter = 4;
-  const maxPages = Math.min(pdf.numPages, 120);
+  const pagesPerChapter = 6;
+  const maxPages = pdf.numPages;
   const chapters: Chapter[] = [];
   let collected: string[] = [];
 
   for (let p = 1; p <= maxPages; p++) {
     const page = await pdf.getPage(p);
     const content = await page.getTextContent();
-    const lines: string[] = [];
-    let currentLine = '';
+
+    // Group text items into real paragraphs using Y-coordinate gaps
+    let lastY: number | null = null;
+    let paraBuf = '';
+    const pageParas: string[] = [];
+
     for (const item of content.items) {
-      if ('str' in item) {
-        currentLine += item.str;
-        if (item.hasEOL) {
-          if (currentLine.trim()) lines.push(currentLine.trim());
-          currentLine = '';
-        } else {
-          currentLine += ' ';
+      if (!('str' in item)) continue;
+      const y = Array.isArray(item.transform) ? Number(item.transform[5]) : null;
+      if (lastY !== null && y !== null && Math.abs(y - lastY) > 16) {
+        const flushed = cleanText(paraBuf);
+        if (flushed) pageParas.push(flushed);
+        paraBuf = item.str;
+      } else {
+        if (paraBuf && !paraBuf.endsWith('-') && !paraBuf.endsWith(' ')) {
+          paraBuf += ' ';
+        } else if (paraBuf.endsWith('-')) {
+          paraBuf = paraBuf.slice(0, -1);
         }
+        paraBuf += item.str;
+      }
+      if (y !== null) lastY = y;
+      if (item.hasEOL) {
+        paraBuf += ' ';
       }
     }
-    if (currentLine.trim()) lines.push(currentLine.trim());
+    const lastFlushed = cleanText(paraBuf);
+    if (lastFlushed) pageParas.push(lastFlushed);
 
-    const joined = cleanText(lines.join(' '));
-    if (joined.length > 0) {
-      // Split long page strings into readable paragraph chunks
-      const sentences = joined.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) ?? [joined];
-      let buf = '';
-      for (const s of sentences) {
-        if ((buf + s).length > 480 && buf.trim().length > 80) {
-          collected.push(buf.trim());
-          buf = s;
-        } else {
-          buf += s;
+    for (const rawP of pageParas) {
+      if (rawP.length > 520) {
+        const sentences = rawP.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) ?? [rawP];
+        let buf = '';
+        for (const s of sentences) {
+          if ((buf + s).length > 460 && buf.trim().length > 80) {
+            collected.push(buf.trim());
+            buf = s;
+          } else {
+            buf += s;
+          }
         }
+        if (buf.trim()) collected.push(buf.trim());
+      } else if (rawP.length > 0) {
+        collected.push(rawP);
       }
-      if (buf.trim()) collected.push(buf.trim());
     }
 
     if (p % pagesPerChapter === 0 || p === maxPages) {

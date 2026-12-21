@@ -179,6 +179,15 @@
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
+/* Hide scrollbars cleanly for swipeable full-screen cover gallery */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

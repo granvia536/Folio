@@ -95,7 +95,7 @@ export async function lookupBookCover(title: string, author: string): Promise<st
       doc,
       score: titleScore(cleanTitle, doc.title || '') +
         ((!author || author === 'Unknown author' || (doc.author_name ?? []).some((name: string) =>
-          normalize(name) === normalize(author))) ? 0.12 : -0.5),
+          normalize(name) === normalize(author))) ? 0.12 : -0.12),
     }))
     .filter((item: any) => item.doc.cover_i && item.score >= 0.65)
     .sort((a: any, b: any) => b.score - a.score)[0];

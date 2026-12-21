@@ -1,0 +1,8 @@
+{
+  "appId": "com.granvia.folio",
+  "appName": "Folio",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}

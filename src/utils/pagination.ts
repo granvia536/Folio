@@ -134,9 +134,11 @@ export function paginateBook(
     isSpread = false,
   } = options;
 
-  // Match the exact responsive padding used inside PageSurface
-  const horizontalPad = isSpread ? 84 : 48; // px left+right
-  const verticalPad = isSpread ? 72 : 68; // top+bottom padding + tiny corner folio numeral
+  // Paginate slightly inside the visible text area rather than right to its
+  // physical edge. This leaves room for font-rendering differences on Android,
+  // safe-area insets and the page numeral, preventing a page from needing scroll.
+  const horizontalPad = (isSpread ? 84 : 48) + 10;
+  const verticalPad = (isSpread ? 72 : 68) + 36;
   const innerWidth = Math.max(220, pageWidthPx - horizontalPad);
   const innerHeight = Math.max(300, pageHeightPx - verticalPad);
 

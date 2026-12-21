@@ -55,8 +55,8 @@ const PageSurface: React.FC<PageSurfaceProps> = ({
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 spine-shadow-right z-10" />
       )}
 
-      {/* Pure Full-Page Prose Area (safe scrollable fallback prevents any clipping) */}
-      <div className="scrollbar-none relative z-20 flex-1 overflow-y-auto overflow-x-hidden">
+      {/* Fixed page text area: pagination moves overflow onto the next page, never a scroll area. */}
+      <div className="relative z-20 flex-1 min-h-0 overflow-hidden">
         {page ? (
           <div
             className={`${fontClass} text-[#1C1917] dark:text-[#E6E2D8]`}

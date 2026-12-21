@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import type { Book, BookFormat, Chapter, ChapterIllustration } from '../types';
+import { lookupBookCover } from './coverLookup';
 
 const ACCENT_PALETTE = ['#1E3A5F', '#2C4A3E', '#4B364A', '#5C4033', '#36454F', '#3B4252'];
 
@@ -350,6 +351,8 @@ async function parseEpub(file: File, folderPath?: string): Promise<Book> {
     }
   }
 
+  if (!coverUrl) coverUrl = await lookupBookCover(title, author);
+
   // Extract chapters along spine (namespace-safe)
   const spineIds: string[] = [];
   Array.from(opfDoc.getElementsByTagName('itemref')).forEach((ref) => {
@@ -420,6 +423,7 @@ async function parseEpub(file: File, folderPath?: string): Promise<Book> {
     sourceType: 'imported',
     folderPath,
     coverUrl,
+    coverLookupAttempted: true,
     accentColor: pickAccent(title),
     description,
     addedAt: Date.now(),
@@ -451,6 +455,26 @@ async function parsePdf(file: File, folderPath?: string): Promise<Book> {
     }
   } catch {
     // ignore missing metadata
+  }
+
+  let coverUrl = await lookupBookCover(docTitle, docAuthor);
+  if (!coverUrl && pdf.numPages > 0) {
+    try {
+      const firstPage = await pdf.getPage(1);
+      const viewport = firstPage.getViewport({ scale: 1.15 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const context = canvas.getContext('2d');
+      if (context) {
+        await firstPage.render({ canvasContext: context, viewport }).promise;
+        coverUrl = canvas.toDataURL('image/jpeg', 0.88);
+      }
+      canvas.width = 0;
+      canvas.height = 0;
+    } catch {
+      // If the PDF page cannot be rendered, the library uses its normal fallback cover.
+    }
   }
 
   const pagesPerChapter = 6;
@@ -537,6 +561,8 @@ async function parsePdf(file: File, folderPath?: string): Promise<Book> {
     fileSizeBytes: file.size,
     sourceType: 'imported',
     folderPath,
+    coverUrl,
+    coverLookupAttempted: true,
     accentColor: pickAccent(docTitle),
     addedAt: Date.now(),
     currentChapterIndex: 0,
@@ -615,16 +641,13 @@ export async function parseEbookFile(file: File, folderPath?: string): Promise<B
     throw new Error(`Unsupported file format: ${file.name}`);
   }
 
-  if (format === 'EPUB') {
-    return parseEpub(file, folderPath);
-  }
-  if (format === 'PDF') {
-    return parsePdf(file, folderPath);
-  }
+  if (format === 'EPUB') return parseEpub(file, folderPath);
+  if (format === 'PDF') return parsePdf(file, folderPath);
+
+  let book: Book;
   if (format === 'FB2') {
-    return parseFb2(file, folderPath);
-  }
-  if (format === 'HTML') {
+    book = await parseFb2(file, folderPath);
+  } else if (format === 'HTML') {
     const raw = await file.text();
     const extracted = extractParagraphsFromHtml(raw);
     const title = extracted.title || titleFromFilename(file.name);
@@ -638,7 +661,7 @@ export async function parseEbookFile(file: File, folderPath?: string): Promise<B
         illustrations: [],
       },
     ];
-    return {
+    book = {
       id: makeId('book'),
       title,
       author: 'Local document',
@@ -654,26 +677,30 @@ export async function parseEbookFile(file: File, folderPath?: string): Promise<B
       chapters,
       totalWords: chapters.reduce((acc, ch) => acc + ch.wordCount, 0),
     };
+  } else {
+    // TXT or MD
+    const raw = await file.text();
+    const title = titleFromFilename(file.name);
+    const chapters = splitPlainTextIntoChapters(raw, title);
+    book = {
+      id: makeId('book'),
+      title,
+      author: 'Local manuscript',
+      format,
+      fileName: file.name,
+      fileSizeBytes: file.size,
+      sourceType: 'imported',
+      folderPath,
+      accentColor: pickAccent(title),
+      addedAt: Date.now(),
+      currentChapterIndex: 0,
+      currentPageInChapter: 0,
+      chapters,
+      totalWords: chapters.reduce((acc, ch) => acc + ch.wordCount, 0),
+    };
   }
 
-  // TXT or MD
-  const raw = await file.text();
-  const title = titleFromFilename(file.name);
-  const chapters = splitPlainTextIntoChapters(raw, title);
-  return {
-    id: makeId('book'),
-    title,
-    author: 'Local manuscript',
-    format,
-    fileName: file.name,
-    fileSizeBytes: file.size,
-    sourceType: 'imported',
-    folderPath,
-    accentColor: pickAccent(title),
-    addedAt: Date.now(),
-    currentChapterIndex: 0,
-    currentPageInChapter: 0,
-    chapters,
-    totalWords: chapters.reduce((acc, ch) => acc + ch.wordCount, 0),
-  };
+  book.coverUrl = await lookupBookCover(book.title, book.author);
+  book.coverLookupAttempted = true;
+  return book;
 }

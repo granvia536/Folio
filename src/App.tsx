@@ -4,6 +4,7 @@ import type { Book, ChapterIllustration, ReadingSettings } from './types';
 import { SAMPLE_CLASSICS } from './data/sampleBooks';
 import { deleteBookById, getAllBooks, saveBook, saveBooks } from './utils/db';
 import { paginateBook } from './utils/pagination';
+import { lookupBookCover } from './utils/coverLookup';
 import { useTTS, type NarrationUnit } from './hooks/useTTS';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { LibraryView } from './components/LibraryView';
@@ -82,6 +83,22 @@ export default function App() {
       if (stored.length > 0) {
         setBooks(stored);
         setActiveBookId(stored[0].id);
+
+        // Repair older imported books that were saved before automatic cover lookup existed.
+        void (async () => {
+          const missing = stored.filter(
+            (book) => book.sourceType === 'imported' && !book.coverUrl && !book.coverLookupAttempted
+          );
+          for (const book of missing) {
+            if (!alive) return;
+            const coverUrl = await lookupBookCover(book.title, book.author);
+            const updated = { ...book, coverUrl, coverLookupAttempted: true };
+            await saveBook(updated).catch(() => undefined);
+            if (alive) {
+              setBooks((current) => current.map((item) => item.id === updated.id ? updated : item));
+            }
+          }
+        })();
       } else {
         await saveBooks(SAMPLE_CLASSICS).catch(() => undefined);
       }

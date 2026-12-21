@@ -33,6 +33,7 @@ export interface Book {
   folderPath?: string;
   coverUrl?: string;
   coverLookupAttempted?: boolean;
+  coverLookupVersion?: number;
   accentColor: string;
   description?: string;
   addedAt: number;

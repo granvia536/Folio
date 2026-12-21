@@ -1,16 +1,11 @@
 # Folio
 
-A standalone Android ebook reader for EPUB and PDF.
+Folio is the illustrated ebook reader from the original project, packaged as an Android APK.
 
-## Build
-Pushes to `main` run GitHub Actions and upload `Folio-debug-apk`. The APK is available from the successful workflow run's Artifacts section.
+The original React reader is restored from the project's original implementation. This preserves its 3D folding page-turn animation, responsive single-page and two-page layouts, paper styling, reading settings, chapter controls, illustrations interface, offline IndexedDB library, and device speech narration.
 
-## First release
-- Import local EPUB and PDF files through Android's document picker.
-- Read PDF files with Android's native PDF renderer.
-- Read the first spine chapter of EPUB files with local resources.
-- Offline-first: book files remain on the device; no account or network service is used.
+## Android build
 
-Package: `com.granvia.folio`
+Every push to `main` runs GitHub Actions. Download `Folio-debug-apk` from the successful workflow run's Artifacts section.
 
-Build workflow: `.github/workflows/android.yml`.
+Package ID: `com.granvia.folio`.

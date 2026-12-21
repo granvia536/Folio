@@ -424,6 +424,7 @@ async function parseEpub(file: File, folderPath?: string): Promise<Book> {
     folderPath,
     coverUrl,
     coverLookupAttempted: true,
+    coverLookupVersion: 2,
     accentColor: pickAccent(title),
     description,
     addedAt: Date.now(),
@@ -702,5 +703,6 @@ export async function parseEbookFile(file: File, folderPath?: string): Promise<B
 
   book.coverUrl = await lookupBookCover(book.title, book.author);
   book.coverLookupAttempted = true;
+  book.coverLookupVersion = 2;
   return book;
 }

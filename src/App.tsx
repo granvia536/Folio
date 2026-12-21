@@ -5,6 +5,8 @@ import { SAMPLE_CLASSICS } from './data/sampleBooks';
 import { deleteBookById, getAllBooks, saveBook, saveBooks } from './utils/db';
 import { paginateBook } from './utils/pagination';
 import { lookupBookCover } from './utils/coverLookup';
+import { parseEbookFile } from './utils/ebookParser';
+import { canAutoScanDevicePdfs, fileFromBase64, PdfLibrary } from './utils/pdfLibrary';
 import { useTTS, type NarrationUnit } from './hooks/useTTS';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { LibraryView } from './components/LibraryView';
@@ -74,33 +76,73 @@ export default function App() {
     }
   }, [settings]);
 
-  // Hydrate books from IndexedDB (seeding sample classics once)
+  // Restore the library, repair old covers, then scan the previously approved
+  // Android folder for PDFs whenever the app starts.
   useEffect(() => {
     let alive = true;
     (async () => {
       const stored = await getAllBooks();
       if (!alive) return;
-      if (stored.length > 0) {
-        setBooks(stored);
-        setActiveBookId(stored[0].id);
+      let library = stored.length > 0 ? stored : [...SAMPLE_CLASSICS];
+      if (stored.length === 0) await saveBooks(SAMPLE_CLASSICS).catch(() => undefined);
+      setBooks(library);
+      if (library[0]) setActiveBookId(library[0].id);
 
-        // Repair older imported books that were saved before automatic cover lookup existed.
-        void (async () => {
-          const missing = stored.filter(
-            (book) => book.sourceType === 'imported' && !book.coverUrl && !book.coverLookupAttempted
+      // Retry records created by the previous cover-search version exactly once.
+      const needsCoverRepair = library.filter(
+        (book) => book.sourceType === 'imported' && !book.coverUrl && (book.coverLookupVersion ?? 0) < 2
+      );
+      for (const book of needsCoverRepair) {
+        if (!alive) return;
+        const coverUrl = await lookupBookCover(book.title, book.author);
+        const updated = { ...book, coverUrl, coverLookupAttempted: true, coverLookupVersion: 2 };
+        await saveBook(updated).catch(() => undefined);
+        library = library.map((item) => item.id === updated.id ? updated : item);
+        if (alive) setBooks([...library]);
+      }
+
+      if (!alive || !canAutoScanDevicePdfs()) return;
+      try {
+        // First run asks for one folder. Android remembers that permission for
+        // later launches, so subsequent scans happen automatically.
+        const scan = await PdfLibrary.scan();
+        for (const item of scan.files ?? []) {
+          if (!alive) return;
+          const folderPath = item.relativePath.includes('/')
+            ? item.relativePath.slice(0, item.relativePath.lastIndexOf('/'))
+            : undefined;
+          const existing = library.find((book) =>
+            book.format === 'PDF' &&
+            book.fileName.toLowerCase() === item.name.toLowerCase() &&
+            book.fileSizeBytes === item.size &&
+            (!book.folderPath || book.folderPath === folderPath)
           );
-          for (const book of missing) {
-            if (!alive) return;
-            const coverUrl = await lookupBookCover(book.title, book.author);
-            const updated = { ...book, coverUrl, coverLookupAttempted: true };
-            await saveBook(updated).catch(() => undefined);
-            if (alive) {
-              setBooks((current) => current.map((item) => item.id === updated.id ? updated : item));
-            }
+
+          // Existing PDFs without a cover are reparsed so the first PDF page
+          // can restore the missing cover even if catalogue lookup fails.
+          if (existing?.coverUrl) continue;
+          const downloaded = await PdfLibrary.readPdf({ uri: item.uri });
+          const file = fileFromBase64(downloaded.base64, item.name, item.lastModified || Date.now());
+          const parsed = await parseEbookFile(file, folderPath);
+
+          if (existing) {
+            const repaired = {
+              ...existing,
+              coverUrl: parsed.coverUrl,
+              coverLookupAttempted: true,
+              coverLookupVersion: 2,
+            };
+            await saveBook(repaired).catch(() => undefined);
+            library = library.map((book) => book.id === repaired.id ? repaired : book);
+          } else {
+            await saveBook(parsed);
+            library = [parsed, ...library];
           }
-        })();
-      } else {
-        await saveBooks(SAMPLE_CLASSICS).catch(() => undefined);
+          if (alive) setBooks([...library]);
+        }
+      } catch (error) {
+        // Folder selection can be cancelled; the existing library remains usable.
+        console.info('Automatic PDF scan was not completed:', error);
       }
     })();
     return () => {

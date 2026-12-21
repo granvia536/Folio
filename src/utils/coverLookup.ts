@@ -59,8 +59,9 @@ async function makeOfflineImage(url: string): Promise<string> {
 export async function lookupBookCover(title: string, author: string): Promise<string | undefined> {
   const cleanTitle = title.trim();
   if (!cleanTitle || cleanTitle.length < 2) return undefined;
-  const authorPart = author && author !== 'Unknown author' ? ` inauthor:"${author.replace(/"/g, '')}"` : '';
-  const query = encodeURIComponent(`intitle:"${cleanTitle.replace(/"/g, '')}"${authorPart}`);
+  // Search by title only: catalogue author metadata is inconsistent across editions.
+  // Author agreement is used as a ranking signal, never as a hard filter.
+  const query = encodeURIComponent(`intitle:"${cleanTitle.replace(/"/g, '')}"`);
 
   // Prefer the Spanish edition where the catalogue has one.
   const googleSpanish = await fetchJson(
@@ -73,7 +74,7 @@ export async function lookupBookCover(title: string, author: string): Promise<st
       const candidateTitle = [info.title, info.subtitle].filter(Boolean).join(' ');
       const authorMatch = !author || author === 'Unknown author' ||
         (info.authors ?? []).some((name: string) => normalize(name) === normalize(author));
-      return { info, score: titleScore(cleanTitle, candidateTitle) + (authorMatch ? 0.12 : -0.5) };
+      return { info, score: titleScore(cleanTitle, candidateTitle) + (authorMatch ? 0.12 : -0.12) };
     })
     .filter((item: any) => item.info.imageLinks && item.score >= 0.65)
     .sort((a: any, b: any) => b.score - a.score)[0];
@@ -86,8 +87,7 @@ export async function lookupBookCover(title: string, author: string): Promise<st
 
   // Open Library is a second source, with Spanish-language editions preferred.
   const openUrl = `https://openlibrary.org/search.json?title=${encodeURIComponent(cleanTitle)}` +
-    `${author && author !== 'Unknown author' ? `&author=${encodeURIComponent(author)}` : ''}` +
-    `&language=spa&fields=title,author_name,cover_i,language&limit=12`;
+    `&language=spa&fields=title,author_name,cover_i,language&limit=20`;
   const openData = await fetchJson(openUrl);
   const docs = Array.isArray(openData?.docs) ? openData.docs : [];
   const openMatch = docs

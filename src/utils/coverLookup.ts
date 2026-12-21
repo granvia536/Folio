@@ -73,7 +73,7 @@ export async function lookupBookCover(title: string, author: string): Promise<st
       const candidateTitle = [info.title, info.subtitle].filter(Boolean).join(' ');
       const authorMatch = !author || author === 'Unknown author' ||
         (info.authors ?? []).some((name: string) => normalize(name) === normalize(author));
-      return { info, score: titleScore(cleanTitle, candidateTitle) + (authorMatch ? 0.12 : 0) };
+      return { info, score: titleScore(cleanTitle, candidateTitle) + (authorMatch ? 0.12 : -0.5) };
     })
     .filter((item: any) => item.info.imageLinks && item.score >= 0.65)
     .sort((a: any, b: any) => b.score - a.score)[0];
@@ -95,7 +95,7 @@ export async function lookupBookCover(title: string, author: string): Promise<st
       doc,
       score: titleScore(cleanTitle, doc.title || '') +
         ((!author || author === 'Unknown author' || (doc.author_name ?? []).some((name: string) =>
-          normalize(name) === normalize(author))) ? 0.12 : 0),
+          normalize(name) === normalize(author))) ? 0.12 : -0.5),
     }))
     .filter((item: any) => item.doc.cover_i && item.score >= 0.65)
     .sort((a: any, b: any) => b.score - a.score)[0];

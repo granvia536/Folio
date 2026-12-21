@@ -1,0 +1,6 @@
+{
+  "name": "Folio",
+  "description": "An Android-ready ebook reader that scans your memory card, turns pages with a dual-screen folding animation, adds archival chapter drawings from the web, and narrates aloud with text-to-speech.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

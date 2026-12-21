@@ -29,6 +29,24 @@ jobs:
         run: npm run build
       - name: Generate Android project
         run: npx cap add android
+      - name: Install native Android PDF scanner
+        run: |
+          mkdir -p android/app/src/main/java/com/granvia/folio
+          cp android-native/PdfLibraryPlugin.java android/app/src/main/java/com/granvia/folio/PdfLibraryPlugin.java
+          cat > android/app/src/main/java/com/granvia/folio/MainActivity.java <<'EOF'
+          package com.granvia.folio;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(PdfLibraryPlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          }
+          EOF
       - name: Sync web app into Android
         run: npx cap sync android
       - name: Build debug APK

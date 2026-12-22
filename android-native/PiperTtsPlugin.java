@@ -60,7 +60,7 @@ public class PiperTtsPlugin extends Plugin {
         worker.execute(() -> {
             AudioTrack track = null;
             try {
-                FolioCrashReporter.setTtsStage(getContext(), "Piper model initialising");
+                recordTtsStage("Piper checking cached voice files");
                 OfflineTts engine = ensureEngine();
                 if (request != requestVersion.get()) return;
 
@@ -170,40 +170,49 @@ public class PiperTtsPlugin extends Plugin {
     private synchronized OfflineTts ensureEngine() throws Exception {
         if (tts != null) return tts;
 
-        FolioCrashReporter.setTtsStage(getContext(), "Piper locating voice archive and model files");
+        recordTtsStage("Checking whether the DaveFX voice is already extracted");
         SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         String savedTree = prefs.getString(TREE_URI, null);
         if (savedTree == null || savedTree.isEmpty()) {
             throw new IOException("Select your PDF folder first. Folio will look for the DaveFX voice in that same folder.");
         }
 
+        recordTtsStage("Checking app-private voice folder");
         File modelRoot = new File(getContext().getFilesDir(), "folio-piper-davefx");
         File model = findFile(modelRoot, ".onnx");
         File tokens = findNamedFile(modelRoot, "tokens.txt");
         File phonemeData = findNamedDirectory(modelRoot, "espeak-ng-data");
 
+        recordTtsStage("Checking cached ONNX model, tokens and eSpeak data");
         if (model == null || tokens == null || phonemeData == null) {
+            recordTtsStage("Cached voice incomplete; preparing to locate the voice archive");
             deleteTree(modelRoot);
             if (!modelRoot.mkdirs() && !modelRoot.isDirectory()) {
                 throw new IOException("Folio could not create its private Piper voice folder.");
             }
+            recordTtsStage("Searching selected PDF folder and subfolders for " + VOICE_ARCHIVE);
             Uri archive = findVoiceArchive(Uri.parse(savedTree), DocumentsContract.getTreeDocumentId(Uri.parse(savedTree)), 0);
             if (archive == null) {
                 throw new IOException("Folio could not find " + VOICE_ARCHIVE + " in your selected PDF folder.");
             }
+            recordTtsStage("Voice archive found; opening archive from selected folder");
             try (InputStream input = getContext().getContentResolver().openInputStream(archive)) {
                 if (input == null) throw new IOException("Folio could not open the DaveFX voice archive.");
+                recordTtsStage("Extracting compressed DaveFX voice archive into app storage");
                 extractTarBz2(input, modelRoot);
             }
+            recordTtsStage("Archive extracted; locating ONNX model and support files");
             model = findFile(modelRoot, ".onnx");
             tokens = findNamedFile(modelRoot, "tokens.txt");
             phonemeData = findNamedDirectory(modelRoot, "espeak-ng-data");
         }
 
+        recordTtsStage("Validating voice files: ONNX model, tokens.txt and espeak-ng-data");
         if (model == null || tokens == null || phonemeData == null) {
             throw new IOException("The DaveFX archive is incomplete. It must contain an ONNX model, tokens.txt and espeak-ng-data.");
         }
 
+        recordTtsStage("Preparing Piper VITS model configuration");
         OfflineTtsVitsModelConfig vits = new OfflineTtsVitsModelConfig();
         vits.setModel(model.getAbsolutePath());
         vits.setTokens(tokens.getAbsolutePath());
@@ -218,9 +227,30 @@ public class PiperTtsPlugin extends Plugin {
         config.setModel(modelConfig);
         config.setMaxNumSentences(1);
         // The voice is extracted to app-private files, not packaged Android assets.
-        FolioCrashReporter.setTtsStage(getContext(), "Piper ONNX engine created successfully");
+        recordTtsStage("Creating native Piper ONNX engine; this may use substantial memory");
         tts = new OfflineTts(null, config);
+        recordTtsStage("Native Piper ONNX engine initialised successfully");
         return tts;
+    }
+
+    private void recordTtsStage(String stage) {
+        Runtime runtime = Runtime.getRuntime();
+        long usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L);
+        long maxMb = runtime.maxMemory() / (1024L * 1024L);
+        long freeSystemMb = 0;
+        try {
+            android.app.ActivityManager manager =
+                    (android.app.ActivityManager) getContext().getSystemService(android.content.Context.ACTIVITY_SERVICE);
+            if (manager != null) {
+                android.app.ActivityManager.MemoryInfo info = new android.app.ActivityManager.MemoryInfo();
+                manager.getMemoryInfo(info);
+                freeSystemMb = info.availMem / (1024L * 1024L);
+            }
+        } catch (Exception ignored) {
+        }
+        FolioCrashReporter.setTtsStage(getContext(),
+                stage + " | App memory used: " + usedMb + " MB; app heap limit: " + maxMb +
+                " MB; system memory available: " + freeSystemMb + " MB");
     }
 
     private Uri findVoiceArchive(Uri treeUri, String parentId, int depth) throws Exception {

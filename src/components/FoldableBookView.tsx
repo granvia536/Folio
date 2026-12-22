@@ -59,7 +59,8 @@ const PageSurface: React.FC<PageSurfaceProps> = ({
       <div className="relative z-20 flex-1 min-h-0 overflow-hidden">
         {page ? (
           <div
-            className={`${fontClass} text-[#1C1917] dark:text-[#E6E2D8]`}
+            data-selectable-text="true"
+            className={`${fontClass} select-text text-[#1C1917] dark:text-[#E6E2D8]`}
             style={{
               fontSize: `${settings.fontSize}px`,
               lineHeight: settings.lineHeight,
@@ -267,7 +268,9 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
     if (foldRef.current?.isAnimating) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     const target = e.target as HTMLElement;
-    if (target.closest('button, a, figure')) return;
+    // Leave text interaction to the browser so Android can show native
+    // selection handles and the Copy menu on a long-press.
+    if (target.closest('[data-selectable-text], button, a, figure')) return;
     const rect = containerRef.current?.getBoundingClientRect();
     gestureRef.current = {
       x: e.clientX,
@@ -381,7 +384,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
       onPointerMove={onPointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
-      className="book-stage relative h-[100dvh] w-full overflow-hidden touch-none select-none cursor-pointer bg-[#FBF9F4] dark:bg-[#080B10]"
+      className="book-stage relative h-[100dvh] w-full overflow-hidden cursor-pointer bg-[#FBF9F4] dark:bg-[#080B10]"
     >
       {isSpread ? (
         /* ======= FULL-SCREEN DUAL-SCREEN APPLE DUO SPREAD ======= */

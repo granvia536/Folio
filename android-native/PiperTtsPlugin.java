@@ -192,18 +192,20 @@ public class PiperTtsPlugin extends Plugin {
             throw new IOException("The DaveFX archive is incomplete. It must contain an ONNX model, tokens.txt and espeak-ng-data.");
         }
 
-        OfflineTtsVitsModelConfig vits = OfflineTtsVitsModelConfig.builder()
-                .setModel(model.getAbsolutePath())
-                .setTokens(tokens.getAbsolutePath())
-                .setDataDir(phonemeData.getAbsolutePath())
-                .build();
-        OfflineTtsModelConfig modelConfig = OfflineTtsModelConfig.builder()
-                .setVits(vits)
-                .setNumThreads(2)
-                .setDebug(false)
-                .build();
-        OfflineTtsConfig config = OfflineTtsConfig.builder().setModel(modelConfig).build();
-        tts = new OfflineTts(config);
+        OfflineTtsVitsModelConfig vits = new OfflineTtsVitsModelConfig();
+        vits.setModel(model.getAbsolutePath());
+        vits.setTokens(tokens.getAbsolutePath());
+        vits.setDataDir(phonemeData.getAbsolutePath());
+
+        OfflineTtsModelConfig modelConfig = new OfflineTtsModelConfig();
+        modelConfig.setVits(vits);
+        modelConfig.setNumThreads(2);
+        modelConfig.setDebug(false);
+
+        OfflineTtsConfig config = new OfflineTtsConfig();
+        config.setModel(modelConfig);
+        config.setMaxNumSentences(1);
+        tts = new OfflineTts(getContext().getAssets(), config);
         return tts;
     }
 

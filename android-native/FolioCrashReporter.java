@@ -137,14 +137,14 @@ public final class FolioCrashReporter {
         android.content.SharedPreferences prefs = context.getSharedPreferences(
                 "folio_crash_reporter", Context.MODE_PRIVATE);
         int request = prefs.getInt("tts_attempt_request", -1);
-        String report = "FOLIO PIPER LIVE STATUS\\n" +
-                "Updated: " + created + "\\n" +
-                "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\\n" +
-                "Android: " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")\\n" +
-                "App ID: " + context.getPackageName() + "\\n" +
-                "App version: " + getVersion(context) + "\\n" +
-                "Piper request: " + request + "\\n" +
-                "Current stage: " + stage + "\\n";
+        String report = "FOLIO PIPER LIVE STATUS\n" +
+                "Updated: " + created + "\n" +
+                "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\n" +
+                "Android: " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")\n" +
+                "App ID: " + context.getPackageName() + "\n" +
+                "App version: " + getVersion(context) + "\n" +
+                "Piper request: " + request + "\n" +
+                "Current stage: " + stage + "\n";
 
         Uri existing = null;
         String selection = MediaStore.Downloads.DISPLAY_NAME + "=? AND " +

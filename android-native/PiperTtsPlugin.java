@@ -133,9 +133,9 @@ public class PiperTtsPlugin extends Plugin {
                                 getContext(),
                                 "PIPER TTS FAILURE",
                                 error,
-                                "The app did not complete offline speech generation or playback.\\n" +
-                                "Piper request number: " + request + "\\n" +
-                                "Voice archive expected: " + VOICE_ARCHIVE + "\\n" +
+                                "The app did not complete offline speech generation or playback.\n" +
+                                "Piper request number: " + request + "\n" +
+                                "Voice archive expected: " + VOICE_ARCHIVE + "\n" +
                                 "Playback stage: model load, speech generation, or audio output."
                         );
                     } catch (Throwable reportError) {

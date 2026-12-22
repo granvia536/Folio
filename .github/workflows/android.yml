@@ -64,7 +64,7 @@ jobs:
           done
           cat > "$RES/values/folio_icon.xml" <<'EOF'
           <resources>
-              <color name="folio_icon_background">#1E3A5F</color>
+              <color name="folio_icon_background">#000000</color>
           </resources>
           EOF
           cat > "$RES/mipmap-anydpi-v26/ic_launcher.xml" <<'EOF'

@@ -32,14 +32,14 @@ function countWrappedLines(
 ): number {
   if (!text) return 0;
   const words = text.split(/\s+/);
-  const dropCapIndent = isDropCap ? fontSize * 2.1 : 0;
+  const dropCapIndent = isDropCap ? fontSize * 3.25 : 0;
   let line = 1;
   let curWidth = 0;
 
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     const wWidth = measureWidth(i === 0 ? word : ` ${word}`);
-    const avail = line <= 2 ? Math.max(120, maxWidth - dropCapIndent) : maxWidth;
+    const avail = line <= 3 ? Math.max(120, maxWidth - dropCapIndent) : maxWidth;
     if (curWidth > 0 && curWidth + wWidth > avail) {
       line += 1;
       curWidth = measureWidth(word);
@@ -66,7 +66,7 @@ function splitTextToFit(
     return { head: '', tail: text };
   }
 
-  const dropCapIndent = isDropCap ? fontSize * 2.1 : 0;
+  const dropCapIndent = isDropCap ? fontSize * 3.25 : 0;
   let line = 1;
   let curWidth = 0;
   let fitWordCount = 0;
@@ -74,7 +74,7 @@ function splitTextToFit(
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     const wWidth = measureWidth(curWidth === 0 ? word : ` ${word}`);
-    const avail = line <= 2 ? Math.max(120, maxWidth - dropCapIndent) : maxWidth;
+    const avail = line <= 3 ? Math.max(120, maxWidth - dropCapIndent) : maxWidth;
     if (curWidth > 0 && curWidth + wWidth > avail) {
       line += 1;
       if (line > maxLines) break;
@@ -88,20 +88,6 @@ function splitTextToFit(
   if (fitWordCount <= 0) return { head: '', tail: text };
   if (fitWordCount >= words.length) return { head: text, tail: '' };
 
-  // Prefer snapping slightly back to a clean sentence ending (. ! ?) if close (within last 35%)
-  const minSentenceSnap = Math.max(6, Math.floor(fitWordCount * 0.6));
-  let bestCut = fitWordCount;
-  for (let i = fitWordCount - 1; i >= minSentenceSnap; i--) {
-    if (/[.!?]["'”’)]*$/.test(words[i])) {
-      bestCut = i + 1;
-      break;
-    }
-  }
-
-  // Avoid leaving a tiny orphan tail (1-3 words)
-  if (words.length - bestCut <= 3 && fitWordCount === words.length - 1) {
-    bestCut = Math.max(1, words.length - 4);
-  }
 
   return {
     head: words.slice(0, bestCut).join(' ').trim(),
@@ -236,7 +222,7 @@ export function paginateBook(
         }
 
         // How many full lines can still fit cleanly on this page?
-        const maxLinesHere = Math.floor((remainingPx - paraGapPx * 0.4) / linePx);
+        const maxLinesHere = Math.floor((remainingPx - paraGapPx) / linePx);
 
         if (maxLinesHere >= 2) {
           const { head, tail } = splitTextToFit(
@@ -256,7 +242,7 @@ export function paginateBook(
               paragraphIndex: pIdx,
               isDropCap,
             });
-            usedHeight += headLines * linePx + (tail ? 2 : paraGapPx);
+            usedHeight += headLines * linePx + paraGapPx;
             remaining = tail;
             isFirstChunkOfPara = false;
             if (remaining.length > 0) {
@@ -271,7 +257,7 @@ export function paginateBook(
           flushPage();
         } else {
           // Edge case: very tall viewport constraint — force fit at least 1 chunk to prevent infinite loop
-          const forcedLines = Math.max(3, Math.floor((innerHeight - paraGapPx) / linePx));
+          const forcedLines = Math.max(1, Math.floor((innerHeight - paraGapPx) / linePx));
           const { head, tail } = splitTextToFit(
             remaining,
             innerWidth,

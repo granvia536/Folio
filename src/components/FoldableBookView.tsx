@@ -101,6 +101,7 @@ const PageSurface: React.FC<PageSurfaceProps> = ({
                 <p
                   key={`p-${block.paragraphIndex}-${bIdx}`}
                   onClick={(e) => {
+                    if (window.getSelection()?.toString()) return;
                     if (!onParagraphTap) return;
                     e.stopPropagation();
                     onParagraphTap(page.chapterIndex, block.paragraphIndex);

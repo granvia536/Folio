@@ -205,7 +205,8 @@ public class PiperTtsPlugin extends Plugin {
         OfflineTtsConfig config = new OfflineTtsConfig();
         config.setModel(modelConfig);
         config.setMaxNumSentences(1);
-        tts = new OfflineTts(getContext().getAssets(), config);
+        // The voice is extracted to app-private files, not packaged Android assets.
+        tts = new OfflineTts(null, config);
         return tts;
     }
 

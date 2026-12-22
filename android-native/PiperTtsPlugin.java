@@ -124,6 +124,19 @@ public class PiperTtsPlugin extends Plugin {
             } catch (Exception error) {
                 if (request == requestVersion.get()) {
                     Log.e("FolioPiper", "Offline Piper narration failed", error);
+                    try {
+                        FolioCrashReporter.writeReport(
+                                getContext(),
+                                "PIPER TTS FAILURE",
+                                error,
+                                "The app did not complete offline speech generation or playback.\\n" +
+                                "Piper request number: " + request + "\\n" +
+                                "Voice archive expected: " + VOICE_ARCHIVE + "\\n" +
+                                "Playback stage: model load, speech generation, or audio output."
+                        );
+                    } catch (Throwable reportError) {
+                        Log.e("FolioPiper", "Could not write Piper diagnostic report", reportError);
+                    }
                     call.reject(error.getMessage() == null ? "Offline Piper narration failed." : error.getMessage());
                 }
             } finally {

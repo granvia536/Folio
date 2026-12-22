@@ -100,6 +100,11 @@ public final class FolioCrashReporter {
         // If the process dies, install() writes the last committed checkpoint on the next launch.
         boolean saved = prefs.edit().putString("tts_attempt_stage", safeStage).commit();
         if (!saved) Log.e(TAG, "Could not persist Piper TTS stage");
+        try {
+            writeLiveTtsStatus(app, safeStage);
+        } catch (Throwable reportError) {
+            Log.e(TAG, "Could not update live Piper status report", reportError);
+        }
     }
 
     public static void finishTtsAttempt(Context context, String result, Throwable error) {
@@ -116,8 +121,72 @@ public final class FolioCrashReporter {
         } catch (Throwable reportError) {
             Log.e(TAG, "Could not save final Piper report", reportError);
         } finally {
+            try {
+                writeLiveTtsStatus(app, "Finished: " + (result == null ? title : result));
+            } catch (Throwable reportError) {
+                Log.e(TAG, "Could not finish live Piper status report", reportError);
+            }
             prefs.edit().putBoolean("tts_attempt_active", false).commit();
         }
+    }
+
+    private static void writeLiveTtsStatus(Context context, String stage) {
+        final String fileName = "Folio-Piper-Live-Status.txt";
+        final String relativePath = REPORT_FOLDER;
+        String created = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(new Date());
+        android.content.SharedPreferences prefs = context.getSharedPreferences(
+                "folio_crash_reporter", Context.MODE_PRIVATE);
+        int request = prefs.getInt("tts_attempt_request", -1);
+        String report = "FOLIO PIPER LIVE STATUS\\n" +
+                "Updated: " + created + "\\n" +
+                "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\\n" +
+                "Android: " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")\\n" +
+                "App ID: " + context.getPackageName() + "\\n" +
+                "App version: " + getVersion(context) + "\\n" +
+                "Piper request: " + request + "\\n" +
+                "Current stage: " + stage + "\\n";
+
+        Uri existing = null;
+        String selection = MediaStore.Downloads.DISPLAY_NAME + "=? AND " +
+                MediaStore.Downloads.RELATIVE_PATH + "=?";
+        String[] selectionArgs = {fileName, relativePath};
+        try (android.database.Cursor cursor = context.getContentResolver().query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                new String[]{MediaStore.Downloads._ID},
+                selection, selectionArgs, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                long id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID));
+                existing = Uri.withAppendedPath(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI, Long.toString(id));
+            }
+        } catch (Exception queryError) {
+            Log.w(TAG, "Could not find existing live Piper status report", queryError);
+        }
+
+        if (existing == null) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+            values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+            values.put(MediaStore.Downloads.RELATIVE_PATH, relativePath);
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+            existing = context.getContentResolver().insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (existing == null) {
+                throw new IllegalStateException("Android did not create the live Piper status report.");
+            }
+        }
+
+        try (OutputStream output = context.getContentResolver().openOutputStream(existing, "wt")) {
+            if (output == null) throw new IllegalStateException("Android could not open the live Piper status report.");
+            output.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            output.flush();
+        } catch (Exception error) {
+            throw new IllegalStateException("Could not update Downloads/Folio Debug Reports/" + fileName, error);
+        }
+
+        ContentValues ready = new ContentValues();
+        ready.put(MediaStore.Downloads.IS_PENDING, 0);
+        context.getContentResolver().update(existing, ready, null, null);
     }
 
     public static void setStage(Context context, String stage) {

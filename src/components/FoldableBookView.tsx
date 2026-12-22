@@ -180,6 +180,36 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
   const [selectionAction, setSelectionAction] = useState<{ text: string; top: number; left: number } | null>(null);
+  const [translation, setTranslation] = useState<{ source: string; result: string } | null>(null);
+  const [translationLoading, setTranslationLoading] = useState(false);
+  const [translationError, setTranslationError] = useState<string | null>(null);
+
+  const translateSelection = useCallback(async () => {
+    if (!selectionAction?.text || translationLoading) return;
+    const source = selectionAction.text;
+    setTranslationLoading(true);
+    setTranslationError(null);
+    setTranslation(null);
+    try {
+      const params = new URLSearchParams({
+        q: source,
+        langpair: `${settings.translationSourceLanguage}|en`,
+      });
+      const response = await fetch(`https://api.mymemory.translated.net/get?${params.toString()}`);
+      if (!response.ok) throw new Error(`Translation service returned ${response.status}`);
+      const data = await response.json();
+      const translated = data?.responseData?.translatedText;
+      if (typeof translated !== 'string' || !translated.trim()) {
+        throw new Error('No translation was returned. Please try again.');
+      }
+      setTranslation({ source, result: translated });
+      setSelectionAction(null);
+    } catch (error) {
+      setTranslationError(error instanceof Error ? error.message : 'Translation failed. Please try again.');
+    } finally {
+      setTranslationLoading(false);
+    }
+  }, [selectionAction, settings.translationSourceLanguage, translationLoading]);
 
   // Show an in-reader translation action when the user selects book text.
   useEffect(() => {
@@ -424,17 +454,42 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
       className="book-stage relative h-[100dvh] w-full overflow-hidden cursor-pointer bg-[#FBF9F4] dark:bg-[#080B10]"
     >
       {selectionAction && (
-        <a
-          href={`https://translate.google.com/?sl=${settings.translationSourceLanguage}&tl=en&text=${encodeURIComponent(selectionAction.text)}&op=translate`}
-          target="_blank"
-          rel="noopener noreferrer"
+        <button
+          type="button"
           onPointerDown={(event) => event.preventDefault()}
-          onClick={() => setSelectionAction(null)}
-          className="fixed z-[100] inline-flex h-10 items-center justify-center rounded-full border border-white/15 bg-[#111318] px-4 text-xs font-medium text-white shadow-xl"
+          onClick={() => void translateSelection()}
+          disabled={translationLoading}
+          className="fixed z-[100] inline-flex h-10 items-center justify-center rounded-full border border-white/15 bg-[#111318] px-4 text-xs font-medium text-white shadow-xl disabled:opacity-70"
           style={{ top: selectionAction.top, left: selectionAction.left }}
         >
-          Translate to English
-        </a>
+          {translationLoading ? 'Translating…' : 'Translate to English'}
+        </button>
+      )}
+      {(translation || translationLoading || translationError) && (
+        <section
+          aria-live="polite"
+          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-4 right-4 z-[110] mx-auto max-w-xl rounded-xl border border-[#D6CEBE] bg-[#FBF9F4] p-4 text-[#1C1917] shadow-2xl dark:border-[#343B48] dark:bg-[#171C25] dark:text-[#E6E2D8]"
+        >
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <span className="font-ui text-xs font-semibold tracking-wide uppercase text-[#6F685E] dark:text-[#A9B2C1]">English translation</span>
+            <button
+              type="button"
+              onClick={() => { setTranslation(null); setTranslationError(null); }}
+              aria-label="Close translation"
+              className="rounded px-2 py-1 text-lg leading-none text-[#6F685E] dark:text-[#A9B2C1]"
+            >
+              ×
+            </button>
+          </div>
+          {translationLoading && <p className="text-sm">Translating selected text…</p>}
+          {translationError && <p className="text-sm text-red-700 dark:text-red-300">{translationError}</p>}
+          {translation && (
+            <>
+              <p className="mb-2 text-xs text-[#777064] dark:text-[#A9B2C1]">{translation.source}</p>
+              <p className="font-editorial text-base leading-relaxed">{translation.result}</p>
+            </>
+          )}
+        </section>
       )}
       {isSpread ? (
         /* ======= FULL-SCREEN DUAL-SCREEN APPLE DUO SPREAD ======= */

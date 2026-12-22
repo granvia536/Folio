@@ -37,10 +37,10 @@ const PageSurface: React.FC<PageSurfaceProps> = ({
     <div
       className={`relative flex h-full w-full flex-col justify-between overflow-hidden paper-grain ${
         side === 'left'
-          ? 'bg-[#FBF9F4] dark:bg-[#161920]'
+          ? 'bg-[#FBF9F4] dark:bg-transparent'
           : side === 'right'
-          ? 'bg-[#FAF7F1] dark:bg-[#15181F]'
-          : 'bg-[#FBF9F4] dark:bg-[#161920]'
+          ? 'bg-[#FAF7F1] dark:bg-transparent'
+          : 'bg-[#FBF9F4] dark:bg-transparent'
       } ${
         side === 'single'
           ? 'px-6 pt-[max(1.75rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]'
@@ -381,7 +381,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
       onPointerMove={onPointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
-      className="book-stage relative h-[100dvh] w-full overflow-hidden touch-none select-none cursor-pointer bg-[#FBF9F4] dark:bg-[#161920]"
+      className="book-stage relative h-[100dvh] w-full overflow-hidden touch-none select-none cursor-pointer bg-[#FBF9F4] dark:bg-[#080B10]"
     >
       {isSpread ? (
         /* ======= FULL-SCREEN DUAL-SCREEN APPLE DUO SPREAD ======= */

@@ -1,0 +1,346 @@
+package com.granvia.folio;
+
+import android.app.Activity;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+import android.util.Log;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.k2fsa.sherpa.onnx.GeneratedAudio;
+import com.k2fsa.sherpa.onnx.GenerationConfig;
+import com.k2fsa.sherpa.onnx.OfflineTts;
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig;
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig;
+import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig;
+
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream;
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+@CapacitorPlugin(name = "PiperTts")
+public class PiperTtsPlugin extends Plugin {
+    private static final String PREFS = "folio_pdf_library";
+    private static final String TREE_URI = "tree_uri";
+    private static final String VOICE_ARCHIVE = "vits-piper-es_ES-davefx-medium.tar.bz2";
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final AtomicInteger requestVersion = new AtomicInteger(0);
+    private volatile OfflineTts tts;
+    private volatile AudioTrack activeTrack;
+    private volatile PluginCall activeCall;
+
+    @PluginMethod
+    public void speak(PluginCall call) {
+        String text = call.getString("text");
+        if (text == null || text.trim().isEmpty()) {
+            call.reject("There is no text to read.");
+            return;
+        }
+        final int request = requestVersion.incrementAndGet();
+        activeCall = call;
+        worker.execute(() -> {
+            AudioTrack track = null;
+            try {
+                OfflineTts engine = ensureEngine();
+                if (request != requestVersion.get()) return;
+
+                GenerationConfig generation = new GenerationConfig();
+                generation.setSid(0);
+                generation.setSpeed(1.0f);
+                generation.setSilenceScale(0.2f);
+                GeneratedAudio audio = engine.generateWithConfigAndCallback(
+                        text,
+                        generation,
+                        samples -> request == requestVersion.get() ? 1 : 0
+                );
+                if (request != requestVersion.get()) return;
+                if (audio == null || audio.getSamples() == null || audio.getSamples().length == 0) {
+                    throw new IOException("Piper did not produce any speech audio.");
+                }
+
+                float[] samples = audio.getSamples();
+                int sampleRate = audio.getSampleRate();
+                int minBuffer = AudioTrack.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                );
+                if (minBuffer <= 0) throw new IOException("Android could not initialise audio playback.");
+
+                track = new AudioTrack(
+                        AudioManager.STREAM_MUSIC,
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        Math.max(minBuffer, 8192),
+                        AudioTrack.MODE_STREAM
+                );
+                if (track.getState() != AudioTrack.STATE_INITIALIZED) {
+                    throw new IOException("Android could not initialise the audio output.");
+                }
+                activeTrack = track;
+                track.play();
+
+                final int chunkSize = 4096;
+                short[] pcm = new short[Math.min(chunkSize, samples.length)];
+                int offset = 0;
+                while (offset < samples.length && request == requestVersion.get()) {
+                    int count = Math.min(pcm.length, samples.length - offset);
+                    for (int i = 0; i < count; i++) {
+                        float value = Math.max(-1.0f, Math.min(1.0f, samples[offset + i]));
+                        pcm[i] = (short) Math.round(value * 32767.0f);
+                    }
+                    int written = 0;
+                    while (written < count && request == requestVersion.get()) {
+                        int n = track.write(pcm, written, count - written);
+                        if (n < 0) throw new IOException("Audio playback failed (" + n + ").");
+                        written += n;
+                    }
+                    offset += count;
+                }
+                if (request == requestVersion.get()) {
+                    JSObject result = new JSObject();
+                    result.put("finished", true);
+                    call.resolve(result);
+                }
+            } catch (Exception error) {
+                if (request == requestVersion.get()) {
+                    Log.e("FolioPiper", "Offline Piper narration failed", error);
+                    call.reject(error.getMessage() == null ? "Offline Piper narration failed." : error.getMessage());
+                }
+            } finally {
+                if (track != null) {
+                    try { track.pause(); } catch (Exception ignored) {}
+                    try { track.flush(); } catch (Exception ignored) {}
+                    try { track.release(); } catch (Exception ignored) {}
+                }
+                if (activeTrack == track) activeTrack = null;
+                if (activeCall == call) activeCall = null;
+            }
+        });
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        requestVersion.incrementAndGet();
+        AudioTrack track = activeTrack;
+        if (track != null) {
+            try { track.pause(); } catch (Exception ignored) {}
+            try { track.flush(); } catch (Exception ignored) {}
+        }
+        PluginCall pending = activeCall;
+        activeCall = null;
+        if (pending != null) {
+            JSObject result = new JSObject();
+            result.put("stopped", true);
+            pending.resolve(result);
+        }
+        call.resolve();
+    }
+
+    private synchronized OfflineTts ensureEngine() throws Exception {
+        if (tts != null) return tts;
+
+        SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+        String savedTree = prefs.getString(TREE_URI, null);
+        if (savedTree == null || savedTree.isEmpty()) {
+            throw new IOException("Select your PDF folder first. Folio will look for the DaveFX voice in that same folder.");
+        }
+
+        File modelRoot = new File(getContext().getFilesDir(), "folio-piper-davefx");
+        File model = findFile(modelRoot, ".onnx");
+        File tokens = findNamedFile(modelRoot, "tokens.txt");
+        File phonemeData = findNamedDirectory(modelRoot, "espeak-ng-data");
+
+        if (model == null || tokens == null || phonemeData == null) {
+            deleteTree(modelRoot);
+            if (!modelRoot.mkdirs() && !modelRoot.isDirectory()) {
+                throw new IOException("Folio could not create its private Piper voice folder.");
+            }
+            Uri archive = findVoiceArchive(Uri.parse(savedTree), DocumentsContract.getTreeDocumentId(Uri.parse(savedTree)), 0);
+            if (archive == null) {
+                throw new IOException("Folio could not find " + VOICE_ARCHIVE + " in your selected PDF folder.");
+            }
+            try (InputStream input = getContext().getContentResolver().openInputStream(archive)) {
+                if (input == null) throw new IOException("Folio could not open the DaveFX voice archive.");
+                extractTarBz2(input, modelRoot);
+            }
+            model = findFile(modelRoot, ".onnx");
+            tokens = findNamedFile(modelRoot, "tokens.txt");
+            phonemeData = findNamedDirectory(modelRoot, "espeak-ng-data");
+        }
+
+        if (model == null || tokens == null || phonemeData == null) {
+            throw new IOException("The DaveFX archive is incomplete. It must contain an ONNX model, tokens.txt and espeak-ng-data.");
+        }
+
+        OfflineTtsVitsModelConfig vits = OfflineTtsVitsModelConfig.builder()
+                .setModel(model.getAbsolutePath())
+                .setTokens(tokens.getAbsolutePath())
+                .setDataDir(phonemeData.getAbsolutePath())
+                .build();
+        OfflineTtsModelConfig modelConfig = OfflineTtsModelConfig.builder()
+                .setVits(vits)
+                .setNumThreads(2)
+                .setDebug(false)
+                .build();
+        OfflineTtsConfig config = OfflineTtsConfig.builder().setModel(modelConfig).build();
+        tts = new OfflineTts(config);
+        return tts;
+    }
+
+    private Uri findVoiceArchive(Uri treeUri, String parentId, int depth) throws Exception {
+        if (depth > 20) return null;
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId);
+        String[] projection = {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+        };
+        try (Cursor cursor = getContext().getContentResolver().query(children, projection, null, null, null)) {
+            if (cursor == null) return null;
+            int idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+            int nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+            int mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE);
+            while (cursor.moveToNext()) {
+                String id = cursor.getString(idCol);
+                String name = cursor.getString(nameCol);
+                String mime = cursor.getString(mimeCol);
+                if (name == null || name.startsWith(".")) continue;
+                if (VOICE_ARCHIVE.equalsIgnoreCase(name)) {
+                    return DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
+                }
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    Uri found = findVoiceArchive(treeUri, id, depth + 1);
+                    if (found != null) return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void extractTarBz2(InputStream source, File destination) throws IOException {
+        String base = destination.getCanonicalPath() + File.separator;
+        long totalBytes = 0;
+        try (TarArchiveInputStream tar = new TarArchiveInputStream(
+                new BZip2CompressorInputStream(new BufferedInputStream(source)))) {
+            TarArchiveEntry entry;
+            byte[] buffer = new byte[64 * 1024];
+            while ((entry = tar.getNextTarEntry()) != null) {
+                String name = entry.getName();
+                if (name == null || name.isEmpty() || name.startsWith("/") || name.contains("\\")) {
+                    throw new IOException("The DaveFX archive contains an unsafe file path.");
+                }
+                File output = new File(destination, name);
+                String canonical = output.getCanonicalPath();
+                if (!canonical.startsWith(base) && !canonical.equals(destination.getCanonicalPath())) {
+                    throw new IOException("The DaveFX archive contains an unsafe file path.");
+                }
+                if (entry.isSymbolicLink() || entry.isLink()) continue;
+                if (entry.isDirectory()) {
+                    if (!output.mkdirs() && !output.isDirectory()) throw new IOException("Could not extract voice folder.");
+                    continue;
+                }
+                if (!entry.isFile()) continue;
+                File parent = output.getParentFile();
+                if (parent != null && !parent.mkdirs() && !parent.isDirectory()) {
+                    throw new IOException("Could not create a voice model folder.");
+                }
+                try (FileOutputStream out = new FileOutputStream(output)) {
+                    int count;
+                    while ((count = tar.read(buffer)) != -1) {
+                        totalBytes += count;
+                        if (totalBytes > 1024L * 1024L * 1024L) {
+                            throw new IOException("The DaveFX voice archive is unexpectedly large.");
+                        }
+                        out.write(buffer, 0, count);
+                    }
+                }
+            }
+        }
+    }
+
+    private static File findFile(File root, String suffix) {
+        if (!root.isDirectory()) return null;
+        File[] children = root.listFiles();
+        if (children == null) return null;
+        for (File child : children) {
+            if (child.isDirectory()) {
+                File found = findFile(child, suffix);
+                if (found != null) return found;
+            } else if (child.getName().toLowerCase().endsWith(suffix)) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    private static File findNamedFile(File root, String name) {
+        if (!root.isDirectory()) return null;
+        File[] children = root.listFiles();
+        if (children == null) return null;
+        for (File child : children) {
+            if (child.isDirectory()) {
+                File found = findNamedFile(child, name);
+                if (found != null) return found;
+            } else if (child.getName().equalsIgnoreCase(name)) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    private static File findNamedDirectory(File root, String name) {
+        if (!root.isDirectory()) return null;
+        File[] children = root.listFiles();
+        if (children == null) return null;
+        for (File child : children) {
+            if (child.isDirectory()) {
+                if (child.getName().equalsIgnoreCase(name)) return child;
+                File found = findNamedDirectory(child, name);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static void deleteTree(File file) {
+        if (!file.exists()) return;
+        File[] children = file.listFiles();
+        if (children != null) for (File child : children) deleteTree(child);
+        file.delete();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        requestVersion.incrementAndGet();
+        AudioTrack track = activeTrack;
+        if (track != null) {
+            try { track.stop(); } catch (Exception ignored) {}
+            try { track.release(); } catch (Exception ignored) {}
+        }
+        OfflineTts engine = tts;
+        tts = null;
+        if (engine != null) engine.release();
+        worker.shutdownNow();
+        super.handleOnDestroy();
+    }
+}

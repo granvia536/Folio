@@ -35,6 +35,7 @@ jobs:
           RES=android/app/src/main/res
           mkdir -p "$JAVA" "$RES/layout" "$RES/xml"
           cp android-native/PdfLibraryPlugin.java "$JAVA/PdfLibraryPlugin.java"
+          cp android-native/PiperTtsPlugin.java "$JAVA/PiperTtsPlugin.java"
           cp android-native/FolioWidgetPlugin.java "$JAVA/FolioWidgetPlugin.java"
           cp android-native/FolioBookWidgetProvider.java "$JAVA/FolioBookWidgetProvider.java"
           cp android-native/folio_book_widget.xml "$RES/layout/folio_book_widget.xml"
@@ -52,6 +53,7 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   registerPlugin(PdfLibraryPlugin.class);
+              registerPlugin(PiperTtsPlugin.class);
                   registerPlugin(FolioWidgetPlugin.class);
                   super.onCreate(savedInstanceState);
               }
@@ -92,6 +94,29 @@ jobs:
               '''
               source = source.replace("</application>", receiver + "\n    </application>")
               manifest.write_text(source)
+          PY
+      - name: Configure offline Piper engine dependencies
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          settings = Path("android/settings.gradle")
+          if not settings.exists():
+              raise SystemExit("Capacitor settings.gradle was not generated.")
+          source = settings.read_text()
+          if "jitpack.io" not in source:
+              if "mavenCentral()" not in source:
+                  raise SystemExit("Could not locate Maven Central in settings.gradle.")
+              source = source.replace("mavenCentral()", "mavenCentral()\\n            maven { url 'https://jitpack.io' }", 1)
+          settings.write_text(source)
+          app_gradle = Path("android/app/build.gradle")
+          source = app_gradle.read_text()
+          if "sherpa-onnx:v1.13.5" not in source:
+              source = source.replace(
+                  "dependencies {",
+                  "dependencies {\\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\\n    implementation 'org.apache.commons:commons-compress:1.27.1'",
+                  1
+              )
+          app_gradle.write_text(source)
           PY
       - name: Install Folio launcher icons
         run: |

@@ -399,7 +399,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-30"
                 style={{
-                  background: `linear-gradient(to left, rgba(16,14,12,${0.26 * midCurve}) 0%, rgba(16,14,12,${0.08 * midCurve}) 45%, transparent 100%)`,
+                  background: `linear-gradient(to left, rgba(16,14,12,${0.2 * midCurve}) 0%, rgba(16,14,12,${0.06 * midCurve}) 45%, transparent 100%)`,
                 }}
               />
             )}
@@ -419,7 +419,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-30"
                 style={{
-                  background: `linear-gradient(to right, rgba(16,14,12,${0.26 * midCurve}) 0%, rgba(16,14,12,${0.08 * midCurve}) 45%, transparent 100%)`,
+                  background: `linear-gradient(to right, rgba(16,14,12,${0.2 * midCurve}) 0%, rgba(16,14,12,${0.06 * midCurve}) 45%, transparent 100%)`,
                 }}
               />
             )}
@@ -428,7 +428,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-30"
                 style={{
-                  background: `linear-gradient(to right, rgba(16,14,12,${0.28 * (1 - foldProgress)}) 0%, transparent 60%)`,
+                  background: `linear-gradient(to right, rgba(16,14,12,${0.22 * (1 - foldProgress)}) 0%, transparent 55%)`,
                 }}
               />
             )}
@@ -444,7 +444,10 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
           {fold?.direction === 'next' && (
             <div
               className="book-preserve-3d pointer-events-none absolute inset-y-0 left-1/2 z-50 w-1/2 origin-left will-change-transform"
-              style={{ transform: `rotateY(${-foldProgress * 180}deg) translateZ(1px)` }}
+              style={{
+                transform: `rotateY(${-foldProgress * 180}deg) translateZ(1px)`,
+                opacity: 1 - midCurve * 0.15,
+              }}
             >
               <div className="book-face absolute inset-0 overflow-hidden shadow-2xl">
                 <PageSurface
@@ -458,7 +461,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                   aria-hidden="true"
                   className="absolute inset-0 z-30"
                   style={{
-                    background: `linear-gradient(to left, rgba(255,255,255,${0.22 * midCurve}) 0%, rgba(18,16,14,${0.28 * foldProgress}) 100%)`,
+                    background: `linear-gradient(to left, rgba(255,255,255,${0.08 * midCurve}) 0%, rgba(18,16,14,${0.18 * foldProgress}) 100%)`,
                   }}
                 />
               </div>
@@ -473,7 +476,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                   aria-hidden="true"
                   className="absolute inset-0 z-30"
                   style={{
-                    background: `linear-gradient(to right, rgba(255,255,255,${0.2 * midCurve}) 0%, rgba(18,16,14,${0.22 * (1 - foldProgress)}) 100%)`,
+                    background: `linear-gradient(to right, rgba(255,255,255,${0.08 * midCurve}) 0%, rgba(18,16,14,${0.14 * (1 - foldProgress)}) 100%)`,
                   }}
                 />
               </div>
@@ -484,7 +487,10 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
           {fold?.direction === 'prev' && (
             <div
               className="book-preserve-3d pointer-events-none absolute inset-y-0 left-0 z-50 w-1/2 origin-right will-change-transform"
-              style={{ transform: `rotateY(${foldProgress * 180}deg) translateZ(1px)` }}
+              style={{
+                transform: `rotateY(${foldProgress * 180}deg) translateZ(1px)`,
+                opacity: 1 - midCurve * 0.15,
+              }}
             >
               <div className="book-face absolute inset-0 overflow-hidden shadow-2xl">
                 <PageSurface
@@ -497,7 +503,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                   aria-hidden="true"
                   className="absolute inset-0 z-30"
                   style={{
-                    background: `linear-gradient(to right, rgba(255,255,255,${0.2 * midCurve}) 0%, rgba(18,16,14,${0.28 * foldProgress}) 100%)`,
+                    background: `linear-gradient(to right, rgba(255,255,255,${0.08 * midCurve}) 0%, rgba(18,16,14,${0.18 * foldProgress}) 100%)`,
                   }}
                 />
               </div>
@@ -513,7 +519,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                   aria-hidden="true"
                   className="absolute inset-0 z-30"
                   style={{
-                    background: `linear-gradient(to left, rgba(255,255,255,${0.22 * midCurve}) 0%, rgba(18,16,14,${0.22 * (1 - foldProgress)}) 100%)`,
+                    background: `linear-gradient(to left, rgba(255,255,255,${0.08 * midCurve}) 0%, rgba(18,16,14,${0.14 * (1 - foldProgress)}) 100%)`,
                   }}
                 />
               </div>
@@ -536,7 +542,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-30"
                 style={{
-                  background: `linear-gradient(to right, rgba(0,0,0,${0.26 * (1 - foldProgress)}) 0%, transparent 55%)`,
+                  background: `linear-gradient(to right, rgba(0,0,0,${0.2 * (1 - foldProgress)}) 0%, transparent 50%)`,
                 }}
               />
             )}
@@ -544,10 +550,10 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
 
           {fold?.direction === 'next' && (
             <div
-              className="pointer-events-none absolute inset-0 z-40 origin-left will-change-transform shadow-2xl"
+              className="book-face pointer-events-none absolute inset-0 z-40 origin-left will-change-transform shadow-2xl"
               style={{
-                transform: `rotateY(${-foldProgress * 105}deg) translateZ(1px)`,
-                opacity: Math.max(0.08, 1 - foldProgress * 0.92),
+                transform: `rotateY(${-foldProgress * 92}deg) translateZ(1px)`,
+                opacity: Math.max(0.85, 1 - foldProgress * 0.15),
               }}
             >
               <PageSurface
@@ -560,7 +566,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                 aria-hidden="true"
                 className="absolute inset-0 z-30"
                 style={{
-                  background: `linear-gradient(to left, rgba(255,255,255,${0.2 * midCurve}) 0%, rgba(0,0,0,${0.3 * foldProgress}) 100%)`,
+                  background: `linear-gradient(to left, rgba(255,255,255,${0.08 * midCurve}) 0%, rgba(0,0,0,${0.18 * foldProgress}) 100%)`,
                 }}
               />
             </div>
@@ -568,10 +574,10 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
 
           {fold?.direction === 'prev' && (
             <div
-              className="pointer-events-none absolute inset-0 z-40 origin-left will-change-transform shadow-2xl"
+              className="book-face pointer-events-none absolute inset-0 z-40 origin-left will-change-transform shadow-2xl"
               style={{
-                transform: `rotateY(${-(1 - foldProgress) * 105}deg) translateZ(1px)`,
-                opacity: Math.min(1, 0.15 + foldProgress * 0.9),
+                transform: `rotateY(${-(1 - foldProgress) * 92}deg) translateZ(1px)`,
+                opacity: Math.min(1, 0.85 + foldProgress * 0.15),
               }}
             >
               <PageSurface
@@ -584,7 +590,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                 aria-hidden="true"
                 className="absolute inset-0 z-30"
                 style={{
-                  background: `linear-gradient(to right, rgba(0,0,0,${0.24 * (1 - foldProgress)}) 0%, transparent 70%)`,
+                  background: `linear-gradient(to right, rgba(0,0,0,${0.16 * (1 - foldProgress)}) 0%, transparent 65%)`,
                 }}
               />
             </div>

@@ -26,18 +26,47 @@ public final class FolioCrashReporter {
     public static void install(Context context) {
         final Context app = context.getApplicationContext();
         if (previousHandler != null) return;
+        android.content.SharedPreferences prefs = app.getSharedPreferences("folio_crash_reporter", Context.MODE_PRIVATE);
+        boolean previousSessionWasOpen = prefs.getBoolean("session_open", false);
+        String previousStage = prefs.getString("last_stage", "Unknown");
+        if (previousSessionWasOpen) {
+            try {
+                writeReport(app, "PREVIOUS SESSION TERMINATED UNEXPECTEDLY", null,
+                        "Folio detected that the previous app process did not close normally.\\n" +
+                        "Last recorded stage: " + previousStage + "\\n" +
+                        "This can indicate a native crash or the operating system terminating the process.\\n");
+            } catch (Throwable reportError) {
+                Log.e(TAG, "Could not save unexpected-exit report", reportError);
+            }
+        }
+        prefs.edit().putBoolean("session_open", true).putString("last_stage", "MainActivity starting").apply();
+
         previousHandler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             try {
                 writeReport(app, "FATAL APP CRASH", error,
-                        "Thread: " + thread.getName() + "\n");
+                        "Thread: " + thread.getName() + "\\n" +
+                        "Last recorded stage: " + prefs.getString("last_stage", "Unknown") + "\\n");
             } catch (Throwable reportError) {
                 Log.e(TAG, "Could not save crash report", reportError);
             } finally {
+                prefs.edit().putBoolean("session_open", false).apply();
                 Thread.UncaughtExceptionHandler previous = previousHandler;
                 if (previous != null) previous.uncaughtException(thread, error);
             }
         });
+    }
+
+    public static void setStage(Context context, String stage) {
+        context.getApplicationContext()
+                .getSharedPreferences("folio_crash_reporter", Context.MODE_PRIVATE)
+                .edit().putString("last_stage", stage == null ? "Unknown" : stage).apply();
+    }
+
+    public static void markCleanShutdown(Context context) {
+        context.getApplicationContext()
+                .getSharedPreferences("folio_crash_reporter", Context.MODE_PRIVATE)
+                .edit().putBoolean("session_open", false).apply();
     }
 
     public static void writeReport(Context context, String title, Throwable error, String extra) {

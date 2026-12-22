@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import type { Book, ChapterIllustration, ReadingSettings } from './types';
 import { SAMPLE_CLASSICS } from './data/sampleBooks';
@@ -7,6 +7,7 @@ import { paginateBook } from './utils/pagination';
 import { lookupBookCover } from './utils/coverLookup';
 import { parseEbookFile } from './utils/ebookParser';
 import { canAutoScanDevicePdfs, fileFromBase64, PdfLibrary } from './utils/pdfLibrary';
+import { canUseFolioWidget, FolioWidget, makeWidgetCoverBase64 } from './utils/homeWidget';
 import { useTTS, type NarrationUnit } from './hooks/useTTS';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { LibraryView } from './components/LibraryView';
@@ -57,6 +58,7 @@ export default function App() {
   }));
 
   const [fontsReady, setFontsReady] = useState(false);
+  const widgetCoverCache = useRef<{ key: string; data?: string }>({ key: '' });
 
   // Wait for the actual reader fonts before measuring pages. This prevents
   // fallback-font metrics from creating page breaks that change after loading.
@@ -105,7 +107,18 @@ export default function App() {
       let library = stored.length > 0 ? stored : [...SAMPLE_CLASSICS];
       if (stored.length === 0) await saveBooks(SAMPLE_CLASSICS).catch(() => undefined);
       setBooks(library);
-      if (library[0]) setActiveBookId(library[0].id);
+      const widgetLaunch = canUseFolioWidget()
+        ? await FolioWidget.consumeWidgetLaunch().catch(() => ({}))
+        : {};
+      const widgetBook = widgetLaunch.bookId
+        ? library.find((book) => book.id === widgetLaunch.bookId)
+        : undefined;
+      if (widgetBook) {
+        setActiveBookId(widgetBook.id);
+        setView('reader');
+      } else if (library[0]) {
+        setActiveBookId(library[0].id);
+      }
 
       // Retry records created by the previous cover-search version exactly once.
       const needsCoverRepair = library.filter(
@@ -172,6 +185,52 @@ export default function App() {
       alive = false;
     };
   }, []);
+
+  // Keep the Android home-screen widget in sync with the current book and saved page.
+  useEffect(() => {
+    if (!activeBook || !canUseFolioWidget()) return;
+    let cancelled = false;
+    const coverKey = `${activeBook.id}:${activeBook.coverUrl ?? ''}`;
+    (async () => {
+      if (widgetCoverCache.current.key !== coverKey) {
+        const data = activeBook.coverUrl
+          ? await makeWidgetCoverBase64(activeBook.coverUrl)
+          : undefined;
+        widgetCoverCache.current = { key: coverKey, data };
+      }
+      if (cancelled) return;
+      await FolioWidget.updateWidget({
+        bookId: activeBook.id,
+        title: activeBook.title,
+        author: activeBook.author,
+        chapter: (currentPage?.chapterIndex ?? activeBook.currentChapterIndex) + 1,
+        page: (currentPage?.pageInChapter ?? activeBook.currentPageInChapter) + 1,
+        coverBase64: widgetCoverCache.current.data,
+      }).catch((error) => console.warn('Could not refresh Folio home widget:', error));
+    })();
+    return () => { cancelled = true; };
+  }, [activeBook, currentPage?.chapterIndex, currentPage?.pageInChapter]);
+
+  // A widget tap while Folio is already open brings the selected book to the reader.
+  useEffect(() => {
+    const onWidgetOpen = (event: Event) => {
+      const raw = (event as CustomEvent).detail;
+      try {
+        const detail = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (detail?.bookId) {
+          tts.stop();
+          setActiveBookId(String(detail.bookId));
+          setView('reader');
+          setSettingsOpen(false);
+          setIllustrationsOpen(false);
+        }
+      } catch {
+        // Ignore malformed widget intents.
+      }
+    };
+    window.addEventListener('folioWidgetOpen', onWidgetOpen);
+    return () => window.removeEventListener('folioWidgetOpen', onWidgetOpen);
+  }, [tts]);
 
   // Track viewport size for full-screen responsive pagination
   useEffect(() => {

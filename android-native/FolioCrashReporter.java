@@ -32,9 +32,9 @@ public final class FolioCrashReporter {
         if (previousSessionWasOpen) {
             try {
                 writeReport(app, "PREVIOUS SESSION TERMINATED UNEXPECTEDLY", null,
-                        "Folio detected that the previous app process did not close normally.\\n" +
-                        "Last recorded stage: " + previousStage + "\\n" +
-                        "This can indicate a native crash or the operating system terminating the process.\\n");
+                        "Folio detected that the previous app process did not close normally.\n" +
+                        "Last recorded stage: " + previousStage + "\n" +
+                        "This can indicate a native crash or the operating system terminating the process.\n");
             } catch (Throwable reportError) {
                 Log.e(TAG, "Could not save unexpected-exit report", reportError);
             }
@@ -45,8 +45,8 @@ public final class FolioCrashReporter {
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             try {
                 writeReport(app, "FATAL APP CRASH", error,
-                        "Thread: " + thread.getName() + "\\n" +
-                        "Last recorded stage: " + prefs.getString("last_stage", "Unknown") + "\\n");
+                        "Thread: " + thread.getName() + "\n" +
+                        "Last recorded stage: " + prefs.getString("last_stage", "Unknown") + "\n");
             } catch (Throwable reportError) {
                 Log.e(TAG, "Could not save crash report", reportError);
             } finally {

@@ -64,67 +64,37 @@ public class PiperTtsPlugin extends Plugin {
                 OfflineTts engine = ensureEngine();
                 if (request != requestVersion.get()) return;
 
-                FolioCrashReporter.setTtsStage(getContext(), "Piper generating speech audio");
-                GenerationConfig generation = new GenerationConfig();
-                generation.setSid(0);
-                generation.setSpeed(1.0f);
-                generation.setSilenceScale(0.2f);
-                GeneratedAudio audio = engine.generateWithConfigAndCallback(
-                        text,
-                        generation,
-                        samples -> request == requestVersion.get() ? 1 : 0
-                );
-                if (request != requestVersion.get()) return;
-                if (audio == null || audio.getSamples() == null || audio.getSamples().length == 0) {
-                    throw new IOException("Piper did not produce any speech audio.");
+                // Generate and play one short sentence-sized piece at a time.
+                // This prevents a whole long paragraph's waveform being held in RAM.
+                java.util.List<String> chunks = splitSpeechText(text, 220);
+                if (chunks.isEmpty()) throw new IOException("There is no readable text in this paragraph.");
+                recordTtsStage("Piper prepared " + chunks.size() + " short speech chunks; paragraph characters: " + text.length());
+
+                for (int i = 0; i < chunks.size() && request == requestVersion.get(); i++) {
+                    String chunk = chunks.get(i);
+                    recordTtsStage("Generating speech chunk " + (i + 1) + " of " + chunks.size() +
+                            "; characters: " + chunk.length());
+                    track = generateAndPlayChunk(engine, chunk, request, track);
                 }
 
-                float[] samples = audio.getSamples();
-                int sampleRate = audio.getSampleRate();
-                int minBuffer = AudioTrack.getMinBufferSize(
-                        sampleRate,
-                        AudioFormat.CHANNEL_OUT_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT
-                );
-                if (minBuffer <= 0) throw new IOException("Android could not initialise audio playback.");
-
-                FolioCrashReporter.setTtsStage(getContext(), "Android AudioTrack initialising");
-                track = new AudioTrack(
-                        AudioManager.STREAM_MUSIC,
-                        sampleRate,
-                        AudioFormat.CHANNEL_OUT_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT,
-                        Math.max(minBuffer, 8192),
-                        AudioTrack.MODE_STREAM
-                );
-                if (track.getState() != AudioTrack.STATE_INITIALIZED) {
-                    throw new IOException("Android could not initialise the audio output.");
-                }
-                activeTrack = track;
-                track.play();
-
-                final int chunkSize = 4096;
-                short[] pcm = new short[Math.min(chunkSize, samples.length)];
-                int offset = 0;
-                while (offset < samples.length && request == requestVersion.get()) {
-                    int count = Math.min(pcm.length, samples.length - offset);
-                    for (int i = 0; i < count; i++) {
-                        float value = Math.max(-1.0f, Math.min(1.0f, samples[offset + i]));
-                        pcm[i] = (short) Math.round(value * 32767.0f);
-                    }
-                    int written = 0;
-                    while (written < count && request == requestVersion.get()) {
-                        int n = track.write(pcm, written, count - written);
-                        if (n < 0) throw new IOException("Audio playback failed (" + n + ").");
-                        written += n;
-                    }
-                    offset += count;
-                }
                 if (request == requestVersion.get()) {
                     JSObject result = new JSObject();
                     result.put("finished", true);
-                    FolioCrashReporter.finishTtsAttempt(getContext(), "Speech playback completed successfully.", null);
+                    FolioCrashReporter.finishTtsAttempt(getContext(),
+                            "Speech playback completed successfully. Generated and played " + chunks.size() +
+                            " short chunks instead of one full-paragraph waveform.", null);
                     call.resolve(result);
+                } else {
+                    FolioCrashReporter.finishTtsAttempt(getContext(), "Speech stopped before all chunks were played.", null);
+                }
+            } catch (OutOfMemoryError error) {
+                if (request == requestVersion.get()) {
+                    Log.e("FolioPiper", "Out of memory during offline Piper narration", error);
+                    try {
+                        FolioCrashReporter.finishTtsAttempt(getContext(),
+                                "Android ran out of memory while generating a short speech chunk.", error);
+                    } catch (Throwable ignored) {}
+                    call.reject("Folio ran out of memory while preparing speech. Try again with a shorter paragraph.");
                 }
             } catch (Exception error) {
                 if (request == requestVersion.get()) {
@@ -146,6 +116,123 @@ public class PiperTtsPlugin extends Plugin {
                 if (activeCall == call) activeCall = null;
             }
         });
+    }
+
+    private AudioTrack generateAndPlayChunk(
+            OfflineTts engine, String text, int request, AudioTrack existingTrack) throws Exception {
+        if (request != requestVersion.get()) return existingTrack;
+        GenerationConfig generation = new GenerationConfig();
+        generation.setSid(0);
+        generation.setSpeed(1.0f);
+        generation.setSilenceScale(0.2f);
+
+        FolioCrashReporter.setTtsStage(getContext(),
+                "Piper generating speech audio for chunk (" + text.length() + " characters)");
+        GeneratedAudio audio = engine.generateWithConfigAndCallback(
+                text, generation, samples -> request == requestVersion.get() ? 1 : 0);
+        if (request != requestVersion.get()) return existingTrack;
+        if (audio == null || audio.getSamples() == null || audio.getSamples().length == 0) {
+            throw new IOException("Piper did not produce speech audio for a text chunk.");
+        }
+
+        float[] samples = audio.getSamples();
+        int sampleRate = audio.getSampleRate();
+        AudioTrack track = existingTrack;
+        if (track == null) {
+            int minBuffer = AudioTrack.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+            );
+            if (minBuffer <= 0) throw new IOException("Android could not initialise audio playback.");
+            FolioCrashReporter.setTtsStage(getContext(), "Android AudioTrack initialising");
+            track = new AudioTrack(
+                    AudioManager.STREAM_MUSIC,
+                    sampleRate,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    Math.max(minBuffer, 8192),
+                    AudioTrack.MODE_STREAM
+            );
+            if (track.getState() != AudioTrack.STATE_INITIALIZED) {
+                track.release();
+                throw new IOException("Android could not initialise the audio output.");
+            }
+            activeTrack = track;
+            track.play();
+        }
+
+        FolioCrashReporter.setTtsStage(getContext(),
+                "Playing generated chunk; audio samples: " + samples.length +
+                "; sample rate: " + sampleRate);
+        final int chunkSize = 4096;
+        short[] pcm = new short[Math.min(chunkSize, samples.length)];
+        int offset = 0;
+        while (offset < samples.length && request == requestVersion.get()) {
+            int count = Math.min(pcm.length, samples.length - offset);
+            for (int i = 0; i < count; i++) {
+                float value = Math.max(-1.0f, Math.min(1.0f, samples[offset + i]));
+                pcm[i] = (short) Math.round(value * 32767.0f);
+            }
+            int written = 0;
+            while (written < count && request == requestVersion.get()) {
+                int n = track.write(pcm, written, count - written);
+                if (n < 0) throw new IOException("Audio playback failed (" + n + ").");
+                written += n;
+            }
+            offset += count;
+        }
+        // Return from this method before generating the next chunk so this
+        // chunk's large float waveform can be reclaimed by the garbage collector.
+        return track;
+    }
+
+    private static java.util.List<String> splitSpeechText(String input, int maxChars) {
+        java.util.ArrayList<String> result = new java.util.ArrayList<>();
+        if (input == null) return result;
+        String cleaned = input.replaceAll("\\s+", " ").trim();
+        if (cleaned.isEmpty()) return result;
+
+        // Prefer natural sentence boundaries; keep punctuation with its sentence.
+        String[] sentences = cleaned.split("(?<=[.!?…])\\s+");
+        StringBuilder current = new StringBuilder();
+        for (String sentence : sentences) {
+            String part = sentence.trim();
+            if (part.isEmpty()) continue;
+            if (part.length() <= maxChars) {
+                if (current.length() == 0) {
+                    current.append(part);
+                } else if (current.length() + 1 + part.length() <= maxChars) {
+                    current.append(' ').append(part);
+                } else {
+                    result.add(current.toString());
+                    current.setLength(0);
+                    current.append(part);
+                }
+                continue;
+            }
+
+            if (current.length() > 0) {
+                result.add(current.toString());
+                current.setLength(0);
+            }
+            // A very long sentence is split at word boundaries, never mid-word.
+            StringBuilder piece = new StringBuilder();
+            for (String word : part.split(" ")) {
+                if (piece.length() == 0) {
+                    piece.append(word);
+                } else if (piece.length() + 1 + word.length() <= maxChars) {
+                    piece.append(' ').append(word);
+                } else {
+                    result.add(piece.toString());
+                    piece.setLength(0);
+                    piece.append(word);
+                }
+            }
+            if (piece.length() > 0) result.add(piece.toString());
+        }
+        if (current.length() > 0) result.add(current.toString());
+        return result;
     }
 
     @PluginMethod

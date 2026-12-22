@@ -21,6 +21,7 @@ const SETTINGS_KEY = 'folio_reader_settings_v1';
 
 const DEFAULT_SETTINGS: ReadingSettings = {
   theme: 'normal',
+  translationSourceLanguage: 'es',
   fontSize: 17,
   lineHeight: 1.7,
   fontFamily: 'serif',

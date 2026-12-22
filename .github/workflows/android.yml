@@ -56,10 +56,18 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   FolioCrashReporter.install(this);
+                  FolioCrashReporter.setStage(this, "MainActivity before Capacitor startup");
                   registerPlugin(PdfLibraryPlugin.class);
                   registerPlugin(PiperTtsPlugin.class);
                   registerPlugin(FolioWidgetPlugin.class);
                   super.onCreate(savedInstanceState);
+                  FolioCrashReporter.setStage(this, "MainActivity and Capacitor started");
+              }
+
+              @Override
+              protected void onDestroy() {
+                  FolioCrashReporter.markCleanShutdown(this);
+                  super.onDestroy();
               }
 
               @Override

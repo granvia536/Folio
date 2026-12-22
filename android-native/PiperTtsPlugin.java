@@ -283,15 +283,23 @@ public class PiperTtsPlugin extends Plugin {
         return null;
     }
 
-    private static void extractTarBz2(InputStream source, File destination) throws IOException {
+    private void extractTarBz2(InputStream source, File destination) throws IOException {
         String base = destination.getCanonicalPath() + File.separator;
         long totalBytes = 0;
+        int entryNumber = 0;
         try (TarArchiveInputStream tar = new TarArchiveInputStream(
                 new BZip2CompressorInputStream(new BufferedInputStream(source)))) {
-            TarArchiveEntry entry;
             byte[] buffer = new byte[64 * 1024];
-            while ((entry = tar.getNextTarEntry()) != null) {
+            while (true) {
+                recordTtsStage("Reading next entry from the compressed DaveFX archive; extracted so far: " +
+                        totalBytes + " bytes across " + entryNumber + " entries");
+                TarArchiveEntry entry = tar.getNextTarEntry();
+                if (entry == null) break;
+                entryNumber++;
                 String name = entry.getName();
+                recordTtsStage("Inspecting archive entry " + entryNumber + ": " +
+                        (name == null ? "(unnamed)" : name) + "; declared size: " + entry.getSize() +
+                        " bytes; extracted so far: " + totalBytes + " bytes");
                 if (name == null || name.isEmpty() || name.startsWith("/") || name.contains("\\")) {
                     throw new IOException("The DaveFX archive contains an unsafe file path.");
                 }
@@ -310,18 +318,26 @@ public class PiperTtsPlugin extends Plugin {
                 if (parent != null && !parent.mkdirs() && !parent.isDirectory()) {
                     throw new IOException("Could not create a voice model folder.");
                 }
+                recordTtsStage("Writing archive entry " + entryNumber + ": " + name +
+                        "; expected size: " + entry.getSize() + " bytes");
+                long entryBytes = 0;
                 try (FileOutputStream out = new FileOutputStream(output)) {
                     int count;
                     while ((count = tar.read(buffer)) != -1) {
                         totalBytes += count;
+                        entryBytes += count;
                         if (totalBytes > 1024L * 1024L * 1024L) {
                             throw new IOException("The DaveFX voice archive is unexpectedly large.");
                         }
                         out.write(buffer, 0, count);
                     }
                 }
+                recordTtsStage("Finished archive entry " + entryNumber + ": " + name +
+                        "; wrote " + entryBytes + " bytes; total extracted: " + totalBytes + " bytes");
             }
         }
+        recordTtsStage("Compressed DaveFX archive extraction finished; " + entryNumber +
+                " entries and " + totalBytes + " bytes extracted");
     }
 
     private static File findFile(File root, String suffix) {

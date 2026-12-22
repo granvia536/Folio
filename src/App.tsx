@@ -107,7 +107,7 @@ export default function App() {
       let library = stored.length > 0 ? stored : [...SAMPLE_CLASSICS];
       if (stored.length === 0) await saveBooks(SAMPLE_CLASSICS).catch(() => undefined);
       setBooks(library);
-      const widgetLaunch = canUseFolioWidget()
+      const widgetLaunch: { bookId?: string } = canUseFolioWidget()
         ? await FolioWidget.consumeWidgetLaunch().catch(() => ({}))
         : {};
       const widgetBook = widgetLaunch.bookId

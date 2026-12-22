@@ -662,7 +662,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
               className="book-face pointer-events-none absolute inset-0 z-40 origin-left will-change-transform shadow-2xl"
               style={{
                 transform: `rotateY(${-foldProgress * 92}deg) translateZ(1px)`,
-                opacity: Math.max(0.85, 1 - foldProgress * 0.15),
+                opacity: 1 - midCurve * 0.15,
               }}
             >
               <PageSurface
@@ -686,7 +686,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
               className="book-face pointer-events-none absolute inset-0 z-40 origin-left will-change-transform shadow-2xl"
               style={{
                 transform: `rotateY(${-(1 - foldProgress) * 92}deg) translateZ(1px)`,
-                opacity: Math.min(1, 0.85 + foldProgress * 0.15),
+                opacity: 1 - midCurve * 0.15,
               }}
             >
               <PageSurface

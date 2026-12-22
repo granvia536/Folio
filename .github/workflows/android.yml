@@ -109,7 +109,7 @@ jobs:
               repo_start = source.index("repositories {", start)
               source = source[:repo_start] + source[repo_start:].replace(
                   "repositories {",
-                  "repositories {\\n        maven { url 'https://jitpack.io' }",
+                  "repositories {\n        maven { url 'https://jitpack.io' }",
                   1
               )
           root_gradle.write_text(source)
@@ -118,7 +118,7 @@ jobs:
           if "sherpa-onnx:v1.13.5" not in source:
               source = source.replace(
                   "dependencies {",
-                  "dependencies {\\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\\n    implementation 'org.apache.commons:commons-compress:1.27.1'",
+                  "dependencies {\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\n    implementation 'org.apache.commons:commons-compress:1.27.1'",
                   1
               )
           app_gradle.write_text(source)

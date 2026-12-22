@@ -344,10 +344,6 @@ export default function App() {
   );
 
   const tts = useTTS({
-    engine: settings.ttsEngine,
-    voice: settings.ttsVoice,
-    rate: settings.ttsRate,
-    autoTurnPage: settings.autoTurnPage,
     units: narrationUnits,
     onUnitChange: handleUnitChange,
   });
@@ -532,6 +528,9 @@ export default function App() {
           onPageIndexChange={handlePageIndexChange}
           onParagraphTap={handleParagraphTap}
           onRevealControls={() => setSettingsOpen(true)}
+          ttsActive={tts.status !== 'idle'}
+          ttsLoading={tts.status === 'loading'}
+          onToggleTts={() => tts.togglePlayPause(visibleStartUnitIndex)}
         />
       )}
 
@@ -545,21 +544,6 @@ export default function App() {
             currentPageIndex={currentPageIndex}
             totalPages={pages.length}
             settings={settings}
-            ttsStatus={tts.status}
-            ttsLabel={
-              tts.activeUnit
-                ? `Paragraph ${tts.activeUnit.paragraphIndex + 1} · ${
-                    settings.ttsEngine === 'studio' ? 'Studio' : 'Device'
-                  }`
-                : `${settings.ttsEngine === 'studio' ? 'Studio Voice' : 'Device Voice'}`
-            }
-            deviceVoices={tts.deviceVoices}
-            ttsError={tts.error}
-            onClearTtsError={tts.clearError}
-            onTogglePlay={() => tts.togglePlayPause(visibleStartUnitIndex)}
-            onStopTts={tts.stop}
-            onSkipPrev={() => tts.skipParagraph(-1)}
-            onSkipNext={() => tts.skipParagraph(1)}
             onClose={() => setSettingsOpen(false)}
             onUpdateSettings={updateSettings}
             onSelectChapter={handleSelectChapter}

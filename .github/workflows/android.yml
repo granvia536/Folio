@@ -38,6 +38,7 @@ jobs:
           mkdir -p "$JAVA" "$RES/layout" "$RES/xml"
           cp android-native/PdfLibraryPlugin.java "$JAVA/PdfLibraryPlugin.java"
           cp android-native/PiperTtsPlugin.java "$JAVA/PiperTtsPlugin.java"
+          cp android-native/FolioCrashReporter.java "$JAVA/FolioCrashReporter.java"
           cp android-native/FolioWidgetPlugin.java "$JAVA/FolioWidgetPlugin.java"
           cp android-native/FolioBookWidgetProvider.java "$JAVA/FolioBookWidgetProvider.java"
           cp android-native/folio_book_widget.xml "$RES/layout/folio_book_widget.xml"
@@ -54,8 +55,9 @@ jobs:
           public class MainActivity extends BridgeActivity {
               @Override
               public void onCreate(Bundle savedInstanceState) {
+                  FolioCrashReporter.install(this);
                   registerPlugin(PdfLibraryPlugin.class);
-              registerPlugin(PiperTtsPlugin.class);
+                  registerPlugin(PiperTtsPlugin.class);
                   registerPlugin(FolioWidgetPlugin.class);
                   super.onCreate(savedInstanceState);
               }

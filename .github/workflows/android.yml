@@ -29,24 +29,70 @@ jobs:
         run: npm run build
       - name: Generate Android project
         run: npx cap add android
-      - name: Install native Android PDF scanner
+      - name: Install native Android PDF scanner and home-screen widget
         run: |
-          mkdir -p android/app/src/main/java/com/granvia/folio
-          cp android-native/PdfLibraryPlugin.java android/app/src/main/java/com/granvia/folio/PdfLibraryPlugin.java
-          cat > android/app/src/main/java/com/granvia/folio/MainActivity.java <<'EOF'
+          JAVA=android/app/src/main/java/com/granvia/folio
+          RES=android/app/src/main/res
+          mkdir -p "$JAVA" "$RES/layout" "$RES/xml"
+          cp android-native/PdfLibraryPlugin.java "$JAVA/PdfLibraryPlugin.java"
+          cp android-native/FolioWidgetPlugin.java "$JAVA/FolioWidgetPlugin.java"
+          cp android-native/FolioBookWidgetProvider.java "$JAVA/FolioBookWidgetProvider.java"
+          cp android-native/folio_book_widget.xml "$RES/layout/folio_book_widget.xml"
+          cp android-native/folio_book_widget_info.xml "$RES/xml/folio_book_widget_info.xml"
+          cat > "$JAVA/MainActivity.java" <<'EOF'
           package com.granvia.folio;
 
+          import android.content.Intent;
           import android.os.Bundle;
           import com.getcapacitor.BridgeActivity;
+          import org.json.JSONException;
+          import org.json.JSONObject;
 
           public class MainActivity extends BridgeActivity {
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   registerPlugin(PdfLibraryPlugin.class);
+                  registerPlugin(FolioWidgetPlugin.class);
                   super.onCreate(savedInstanceState);
+              }
+
+              @Override
+              protected void onNewIntent(Intent intent) {
+                  super.onNewIntent(intent);
+                  setIntent(intent);
+                  String bookId = intent == null ? null : intent.getStringExtra("folio_book_id");
+                  if (bookId != null && !bookId.isEmpty() && getBridge() != null) {
+                      try {
+                          JSONObject detail = new JSONObject();
+                          detail.put("bookId", bookId);
+                          getBridge().triggerWindowJSEvent("folioWidgetOpen", detail.toString());
+                      } catch (JSONException ignored) {
+                      }
+                  }
               }
           }
           EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
+          if "FolioBookWidgetProvider" not in source:
+              receiver = '''
+                  <receiver
+                      android:name=".FolioBookWidgetProvider"
+                      android:exported="true"
+                      android:label="Folio reading widget">
+                      <intent-filter>
+                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.appwidget.provider"
+                          android:resource="@xml/folio_book_widget_info" />
+                  </receiver>
+              '''
+              source = source.replace("</application>", receiver + "\n    </application>")
+              manifest.write_text(source)
+          PY
       - name: Install Folio launcher icons
         run: |
           sudo apt-get update

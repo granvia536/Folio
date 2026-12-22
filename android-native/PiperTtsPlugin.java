@@ -127,9 +127,11 @@ public class PiperTtsPlugin extends Plugin {
         generation.setSilenceScale(0.2f);
 
         FolioCrashReporter.setTtsStage(getContext(),
-                "Piper generating speech audio for chunk (" + text.length() + " characters)");
-        GeneratedAudio audio = engine.generateWithConfigAndCallback(
-                text, generation, samples -> request == requestVersion.get() ? 1 : 0);
+                "Piper generating speech audio without JNI progress callback for chunk (" +
+                        text.length() + " characters)");
+        // Use Sherpa's direct generation path. The JNI progress-callback path
+        // has been implicated in process termination on this device.
+        GeneratedAudio audio = engine.generateWithConfig(text, generation);
         if (request != requestVersion.get()) return existingTrack;
         if (audio == null || audio.getSamples() == null || audio.getSamples().length == 0) {
             throw new IOException("Piper did not produce speech audio for a text chunk.");

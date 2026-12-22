@@ -34,12 +34,16 @@ public class FolioWidgetPlugin extends Plugin {
         try {
             android.content.SharedPreferences prefs = getContext().getSharedPreferences(
                     FolioBookWidgetProvider.PREFS, Context.MODE_PRIVATE);
+            String previousBookId = prefs.getString(FolioBookWidgetProvider.KEY_BOOK_ID, "");
             android.content.SharedPreferences.Editor editor = prefs.edit()
                     .putString(FolioBookWidgetProvider.KEY_BOOK_ID, bookId)
                     .putString(FolioBookWidgetProvider.KEY_TITLE, title)
                     .putString(FolioBookWidgetProvider.KEY_AUTHOR, author)
                     .putInt(FolioBookWidgetProvider.KEY_CHAPTER, Math.max(1, chapter))
                     .putInt(FolioBookWidgetProvider.KEY_PAGE, Math.max(1, page));
+            if (!bookId.equals(previousBookId) && (coverBase64 == null || coverBase64.isEmpty())) {
+                editor.remove(FolioBookWidgetProvider.KEY_COVER);
+            }
 
             if (coverBase64 != null && !coverBase64.isEmpty()) {
                 byte[] bytes = Base64.decode(coverBase64, Base64.DEFAULT);

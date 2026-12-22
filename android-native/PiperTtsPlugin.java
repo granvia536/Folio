@@ -56,12 +56,15 @@ public class PiperTtsPlugin extends Plugin {
         }
         final int request = requestVersion.incrementAndGet();
         activeCall = call;
+        FolioCrashReporter.setStage(getContext(), "Piper speak request received");
         worker.execute(() -> {
             AudioTrack track = null;
             try {
+                FolioCrashReporter.setStage(getContext(), "Piper model initialising");
                 OfflineTts engine = ensureEngine();
                 if (request != requestVersion.get()) return;
 
+                FolioCrashReporter.setStage(getContext(), "Piper generating speech audio");
                 GenerationConfig generation = new GenerationConfig();
                 generation.setSid(0);
                 generation.setSpeed(1.0f);
@@ -85,6 +88,7 @@ public class PiperTtsPlugin extends Plugin {
                 );
                 if (minBuffer <= 0) throw new IOException("Android could not initialise audio playback.");
 
+                FolioCrashReporter.setStage(getContext(), "Android AudioTrack initialising");
                 track = new AudioTrack(
                         AudioManager.STREAM_MUSIC,
                         sampleRate,
@@ -172,6 +176,7 @@ public class PiperTtsPlugin extends Plugin {
     private synchronized OfflineTts ensureEngine() throws Exception {
         if (tts != null) return tts;
 
+        FolioCrashReporter.setStage(getContext(), "Piper locating voice archive and model files");
         SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         String savedTree = prefs.getString(TREE_URI, null);
         if (savedTree == null || savedTree.isEmpty()) {
@@ -219,6 +224,7 @@ public class PiperTtsPlugin extends Plugin {
         config.setModel(modelConfig);
         config.setMaxNumSentences(1);
         // The voice is extracted to app-private files, not packaged Android assets.
+        FolioCrashReporter.setStage(getContext(), "Piper ONNX engine created successfully");
         tts = new OfflineTts(null, config);
         return tts;
     }

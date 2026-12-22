@@ -2,7 +2,6 @@ package com.granvia.folio;
 
 import android.content.ContentValues;
 import android.content.Context;
-import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -18,7 +17,7 @@ import java.util.Locale;
 
 public final class FolioCrashReporter {
     private static final String TAG = "FolioCrashReporter";
-    private static final String FILE_NAME = "Folio-debug-report.txt";
+    private static final String REPORT_FOLDER = Environment.DIRECTORY_DOWNLOADS + "/Folio Debug Reports/";
     private static volatile Thread.UncaughtExceptionHandler previousHandler;
 
     private FolioCrashReporter() {}
@@ -97,9 +96,8 @@ public final class FolioCrashReporter {
         Context app = context.getApplicationContext();
         android.content.SharedPreferences prefs = app.getSharedPreferences("folio_crash_reporter", Context.MODE_PRIVATE);
         String safeStage = stage == null ? "Unknown" : stage;
-        // Persist each checkpoint without repeatedly deleting and recreating the Downloads
-        // report while a large voice archive is being decompressed. If the process dies,
-        // install() writes the last committed checkpoint to Downloads on the next launch.
+        // Persist each checkpoint without repeatedly rewriting a report during archive extraction.
+        // If the process dies, install() writes the last committed checkpoint on the next launch.
         boolean saved = prefs.edit().putString("tts_attempt_stage", safeStage).commit();
         if (!saved) Log.e(TAG, "Could not persist Piper TTS stage");
     }
@@ -135,9 +133,10 @@ public final class FolioCrashReporter {
     }
 
     public static void writeReport(Context context, String title, Throwable error, String extra) {
+        String created = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(new Date());
         StringBuilder report = new StringBuilder();
         report.append("FOLIO ANDROID DEBUG REPORT\n");
-        report.append("Created: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(new Date())).append("\n");
+        report.append("Created: ").append(created).append("\n");
         report.append("Type: ").append(title == null ? "DIAGNOSTIC" : title).append("\n");
         report.append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n");
         report.append("Android: ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
@@ -155,7 +154,13 @@ public final class FolioCrashReporter {
         report.append("\nEND OF REPORT\n");
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            saveToDownloads(context, report.toString());
+            String timestamp = new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(new Date());
+            String safeTitle = (title == null ? "DIAGNOSTIC" : title)
+                    .toLowerCase(Locale.US)
+                    .replaceAll("[^a-z0-9]+", "-")
+                    .replaceAll("^-|-$", "");
+            String fileName = "Folio-" + safeTitle + "-" + timestamp + ".txt";
+            saveToDebugFolder(context, fileName, report.toString());
         } else {
             Log.e(TAG, "Android version does not support the Downloads MediaStore API. Report follows:\n" + report);
         }
@@ -169,43 +174,25 @@ public final class FolioCrashReporter {
         }
     }
 
-    private static void saveToDownloads(Context context, String report) {
-        Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-        try (Cursor cursor = context.getContentResolver().query(
-                collection,
-                new String[]{MediaStore.Downloads._ID},
-                MediaStore.Downloads.DISPLAY_NAME + "=?",
-                new String[]{FILE_NAME},
-                null)) {
-            if (cursor != null) {
-                while (cursor.moveToNext()) {
-                    long id = cursor.getLong(0);
-                    Uri old = Uri.withAppendedPath(collection, Long.toString(id));
-                    context.getContentResolver().delete(old, null, null);
-                }
-            }
-        } catch (Exception error) {
-            Log.w(TAG, "Could not replace the previous debug report", error);
-        }
-
+    private static void saveToDebugFolder(Context context, String fileName, String report) {
         ContentValues values = new ContentValues();
-        values.put(MediaStore.Downloads.DISPLAY_NAME, FILE_NAME);
+        values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
         values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
-        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+        values.put(MediaStore.Downloads.RELATIVE_PATH, REPORT_FOLDER);
         values.put(MediaStore.Downloads.IS_PENDING, 1);
-        Uri destination = context.getContentResolver().insert(collection, values);
-        if (destination == null) throw new IllegalStateException("Android did not create the Downloads report file.");
+        Uri destination = context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        if (destination == null) throw new IllegalStateException("Android did not create the Folio debug report file.");
         try (OutputStream output = context.getContentResolver().openOutputStream(destination, "w")) {
-            if (output == null) throw new IllegalStateException("Android could not open the Downloads report file.");
+            if (output == null) throw new IllegalStateException("Android could not open the Folio debug report file.");
             output.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             output.flush();
         } catch (Exception error) {
             context.getContentResolver().delete(destination, null, null);
-            throw new IllegalStateException("Could not write Folio-debug-report.txt to Downloads.", error);
+            throw new IllegalStateException("Could not write Folio debug report to Downloads/Folio Debug Reports/.", error);
         }
         ContentValues ready = new ContentValues();
         ready.put(MediaStore.Downloads.IS_PENDING, 0);
         context.getContentResolver().update(destination, ready, null, null);
-        Log.i(TAG, "Saved debug report to Downloads/" + FILE_NAME);
+        Log.i(TAG, "Saved debug report to " + REPORT_FOLDER + fileName);
     }
 }

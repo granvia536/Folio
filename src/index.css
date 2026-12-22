@@ -72,6 +72,42 @@
   color: var(--ink);
 }
 
+
+/* Folio night reader: the moving slate, teal, olive and amber gradient used by Oddly. */
+.dark .book-stage {
+  background: linear-gradient(
+    180deg,
+    #647983 0%,
+    #557671 16%,
+    #6D784E 32%,
+    #4D563C 50%,
+    #353128 68%,
+    #1B1814 84%,
+    #06080B 100%
+  );
+  background-size: 100% 240%;
+  animation: folio-living-gradient 20s ease-in-out infinite alternate;
+}
+
+@keyframes folio-living-gradient {
+  0% {
+    background-position: 0% 0%;
+  }
+  50% {
+    background-position: 0% 52%;
+  }
+  100% {
+    background-position: 0% 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dark .book-stage {
+    animation: none;
+    background-position: 0% 50%;
+  }
+}
+
 /* 3D Dual-Screen Folding Book Engine */
 .book-stage {
   perspective: 2400px;

@@ -29,7 +29,21 @@ public final class FolioCrashReporter {
         android.content.SharedPreferences prefs = app.getSharedPreferences("folio_crash_reporter", Context.MODE_PRIVATE);
         boolean previousSessionWasOpen = prefs.getBoolean("session_open", false);
         String previousStage = prefs.getString("last_stage", "Unknown");
-        if (previousSessionWasOpen) {
+        boolean ttsWasInterrupted = prefs.getBoolean("tts_attempt_active", false);
+        if (ttsWasInterrupted) {
+            String ttsStage = prefs.getString("tts_attempt_stage", "Unknown");
+            int request = prefs.getInt("tts_attempt_request", -1);
+            try {
+                writeReport(app, "PIPER TTS PROCESS TERMINATED DURING VOICE START", null,
+                        "Folio began a Piper TTS attempt but the attempt did not finish normally.\n" +
+                        "Last recorded TTS stage: " + ttsStage + "\n" +
+                        "Piper request number: " + request + "\n" +
+                        "This can indicate a native Piper crash or Android terminating the process.\n");
+            } catch (Throwable reportError) {
+                Log.e(TAG, "Could not save interrupted Piper report", reportError);
+            }
+            prefs.edit().putBoolean("tts_attempt_active", false).commit();
+        } else if (previousSessionWasOpen) {
             try {
                 writeReport(app, "PREVIOUS SESSION TERMINATED UNEXPECTEDLY", null,
                         "Folio detected that the previous app process did not close normally.\n" +
@@ -55,6 +69,65 @@ public final class FolioCrashReporter {
                 if (previous != null) previous.uncaughtException(thread, error);
             }
         });
+    }
+
+    public static void beginTtsAttempt(Context context, int request, String voiceArchive) {
+        Context app = context.getApplicationContext();
+        android.content.SharedPreferences prefs = app.getSharedPreferences("folio_crash_reporter", Context.MODE_PRIVATE);
+        String stage = "Piper TTS start requested; preparing voice engine";
+        boolean saved = prefs.edit()
+                .putBoolean("tts_attempt_active", true)
+                .putInt("tts_attempt_request", request)
+                .putString("tts_attempt_stage", stage)
+                .commit();
+        if (!saved) Log.e(TAG, "Could not persist Piper TTS attempt marker");
+        try {
+            writeReport(app, "PIPER TTS ATTEMPT STARTED", null,
+                    "A new debug report was created when the user tried to start voice reading.\n" +
+                    "Piper request number: " + request + "\n" +
+                    "Voice archive expected: " + voiceArchive + "\n" +
+                    "Current stage: " + stage + "\n" +
+                    "If Folio or Piper is terminated, this report will be updated on the next app launch.\n");
+        } catch (Throwable error) {
+            Log.e(TAG, "Could not save initial Piper attempt report", error);
+        }
+    }
+
+    public static void setTtsStage(Context context, String stage) {
+        Context app = context.getApplicationContext();
+        android.content.SharedPreferences prefs = app.getSharedPreferences("folio_crash_reporter", Context.MODE_PRIVATE);
+        String safeStage = stage == null ? "Unknown" : stage;
+        boolean saved = prefs.edit().putString("tts_attempt_stage", safeStage).commit();
+        if (!saved) Log.e(TAG, "Could not persist Piper TTS stage");
+        if (!prefs.getBoolean("tts_attempt_active", false)) return;
+        int request = prefs.getInt("tts_attempt_request", -1);
+        try {
+            writeReport(app, "PIPER TTS ATTEMPT IN PROGRESS", null,
+                    "A new debug report was created when the user tried to start voice reading.\n" +
+                    "Piper request number: " + request + "\n" +
+                    "Last recorded TTS stage: " + safeStage + "\n" +
+                    "If the process stops here, this is the last operation Folio recorded.\n");
+        } catch (Throwable error) {
+            Log.e(TAG, "Could not update Piper attempt report", error);
+        }
+    }
+
+    public static void finishTtsAttempt(Context context, String result, Throwable error) {
+        Context app = context.getApplicationContext();
+        android.content.SharedPreferences prefs = app.getSharedPreferences("folio_crash_reporter", Context.MODE_PRIVATE);
+        int request = prefs.getInt("tts_attempt_request", -1);
+        String stage = prefs.getString("tts_attempt_stage", "Unknown");
+        String title = error == null ? "PIPER TTS ATTEMPT FINISHED" : "PIPER TTS FAILURE";
+        String details = "Piper request number: " + request + "\n" +
+                "Last recorded TTS stage: " + stage + "\n" +
+                (result == null ? "" : result + "\n");
+        try {
+            writeReport(app, title, error, details);
+        } catch (Throwable reportError) {
+            Log.e(TAG, "Could not save final Piper report", reportError);
+        } finally {
+            prefs.edit().putBoolean("tts_attempt_active", false).commit();
+        }
     }
 
     public static void setStage(Context context, String stage) {

@@ -468,7 +468,7 @@ async function parsePdf(file: File, folderPath?: string): Promise<Book> {
       canvas.height = Math.ceil(viewport.height);
       const context = canvas.getContext('2d');
       if (context) {
-        await firstPage.render({ canvasContext: context, viewport }).promise;
+        await firstPage.render({ canvas, canvasContext: context, viewport }).promise;
         coverUrl = canvas.toDataURL('image/jpeg', 0.88);
       }
       canvas.width = 0;

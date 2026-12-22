@@ -471,6 +471,27 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                 </div>
               </div>
 
+              {/* Selected-text translation language */}
+              <div className="flex items-center justify-between gap-4 pt-3 border-t border-[#E8E3D8] dark:border-white/8">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#1C1917] dark:text-[#E6E2D8]">
+                    Translate selected text from
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#777066] dark:text-[#9BA0A8]">
+                    English is the translation language
+                  </p>
+                </div>
+                <select
+                  aria-label="Source language for translation"
+                  value={settings.translationSourceLanguage}
+                  onChange={(e) => onUpdateSettings({ translationSourceLanguage: e.target.value as 'es' | 'ca' })}
+                  className="h-9 max-w-[145px] rounded-lg border border-[#E2DDD2] dark:border-white/10 bg-transparent px-2 text-xs text-[#1C1917] dark:text-[#E6E2D8]"
+                >
+                  <option value="es">Spanish</option>
+                  <option value="ca">Catalan</option>
+                </select>
+              </div>
+
               {/* Invert ink drawings toggle */}
               <label className="flex items-center justify-between gap-4 pt-2 border-t border-[#E8E3D8] dark:border-white/8 cursor-pointer">
                 <span className="text-xs text-[#666057] dark:text-[#9BA0A8]">

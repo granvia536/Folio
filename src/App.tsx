@@ -55,6 +55,24 @@ export default function App() {
     height: typeof window !== 'undefined' ? window.innerHeight : 800,
   }));
 
+  const [fontsReady, setFontsReady] = useState(false);
+
+  // Wait for the actual reader fonts before measuring pages. This prevents
+  // fallback-font metrics from creating page breaks that change after loading.
+  useEffect(() => {
+    let alive = true;
+    if (!('fonts' in document)) {
+      setFontsReady(true);
+      return;
+    }
+    document.fonts.ready.then(() => {
+      if (alive) setFontsReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const isOnline = useOnlineStatus();
 
   // Sync Tailwind v4 `.dark` class & mobile status bar theme color
@@ -213,6 +231,7 @@ export default function App() {
     settings.fontFamily,
     settings.fontSize,
     settings.lineHeight,
+    fontsReady,
   ]);
 
   const currentPageIndex = useMemo(() => {
@@ -224,7 +243,12 @@ export default function App() {
     );
     if (match >= 0) return match;
     const chapterStart = pages.findIndex((p) => p.chapterIndex === activeBook.currentChapterIndex);
-    return chapterStart >= 0 ? chapterStart : 0;
+    if (chapterStart < 0) return 0;
+    let chapterEnd = chapterStart;
+    while (chapterEnd + 1 < pages.length && pages[chapterEnd + 1].chapterIndex === activeBook.currentChapterIndex) {
+      chapterEnd += 1;
+    }
+    return Math.min(chapterStart + activeBook.currentPageInChapter, chapterEnd);
   }, [activeBook, pages]);
 
   const currentPage = pages[currentPageIndex] ?? pages[0];

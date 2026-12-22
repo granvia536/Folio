@@ -179,7 +179,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
   } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
-  const [selectionAction, setSelectionAction] = useState<{ text: string; top: number; left: number } | null>(null);
+  const [selectionAction, setSelectionAction] = useState<{ text: string } | null>(null);
   const [translation, setTranslation] = useState<{ source: string; result: string } | null>(null);
   const [translationLoading, setTranslationLoading] = useState(false);
   const [translationError, setTranslationError] = useState<string | null>(null);
@@ -233,9 +233,10 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
         setSelectionAction(null);
         return;
       }
-      const left = Math.max(12, Math.min(window.innerWidth - 172, rect.left + rect.width / 2 - 80));
-      const top = Math.max(12, rect.top - 48);
-      setSelectionAction({ text: selectedText, top, left });
+      // Keep Folio's action well clear of Android's native Copy/Select toolbar.
+      // The toolbar is positioned by Android near the selection; this action
+      // stays in a consistent, separate position at the top of the reader.
+      setSelectionAction({ text: selectedText });
     };
 
     document.addEventListener('selectionchange', updateSelectionAction);
@@ -459,8 +460,8 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => void translateSelection()}
           disabled={translationLoading}
-          className="fixed z-[100] inline-flex h-10 items-center justify-center rounded-full border border-white/15 bg-[#111318] px-4 text-xs font-medium text-white shadow-xl disabled:opacity-70"
-          style={{ top: selectionAction.top, left: selectionAction.left }}
+          className="fixed left-1/2 z-[100] inline-flex h-10 -translate-x-1/2 items-center justify-center rounded-full border border-white/20 bg-[#111318] px-5 text-xs font-medium text-white shadow-2xl ring-2 ring-white/90 disabled:opacity-70"
+          style={{ top: 'max(16px, env(safe-area-inset-top))' }}
         >
           {translationLoading ? 'Translating…' : 'Translate to English'}
         </button>

@@ -47,6 +47,33 @@ jobs:
               }
           }
           EOF
+      - name: Install Folio launcher icons
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-bin
+          RES=android/app/src/main/res
+          mkdir -p "$RES/mipmap-mdpi" "$RES/mipmap-hdpi" "$RES/mipmap-xhdpi" "$RES/mipmap-xxhdpi" "$RES/mipmap-xxxhdpi" "$RES/mipmap-anydpi-v26" "$RES/values"
+          for entry in "mdpi:48:108" "hdpi:72:162" "xhdpi:96:216" "xxhdpi:144:324" "xxxhdpi:192:432"; do
+            density="${entry%%:*}"
+            rest="${entry#*:}"
+            icon_size="${rest%%:*}"
+            foreground_size="${rest##*:}"
+            rsvg-convert -w "$icon_size" -h "$icon_size" public/icon.svg > "$RES/mipmap-$density/ic_launcher.png"
+            cp "$RES/mipmap-$density/ic_launcher.png" "$RES/mipmap-$density/ic_launcher_round.png"
+            rsvg-convert -w "$foreground_size" -h "$foreground_size" android-native/folio-icon-foreground.svg > "$RES/mipmap-$density/ic_launcher_foreground.png"
+          done
+          cat > "$RES/values/folio_icon.xml" <<'EOF'
+          <resources>
+              <color name="folio_icon_background">#1E3A5F</color>
+          </resources>
+          EOF
+          cat > "$RES/mipmap-anydpi-v26/ic_launcher.xml" <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/folio_icon_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+          cp "$RES/mipmap-anydpi-v26/ic_launcher.xml" "$RES/mipmap-anydpi-v26/ic_launcher_round.xml"
       - name: Sync web app into Android
         run: npx cap sync android
       - name: Build debug APK

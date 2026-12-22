@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import type { Book, ReadingSettings } from '../types';
 import {
   ArrowLeft,
   BookOpen,

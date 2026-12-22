@@ -270,9 +270,9 @@ public class PiperTtsPlugin extends Plugin {
         File tokens = findNamedFile(modelRoot, "tokens.txt");
         File phonemeData = findNamedDirectory(modelRoot, "espeak-ng-data");
 
-        recordTtsStage("Checking cached ONNX model, tokens and eSpeak data");
-        if (model == null || tokens == null || phonemeData == null) {
-            recordTtsStage("Cached voice incomplete; preparing to locate the voice archive");
+        recordTtsStage("Checking cached ONNX model, tokens, eSpeak data and extraction-complete marker");
+        if (!isVoiceCacheComplete(modelRoot, model, tokens, phonemeData)) {
+            recordTtsStage("Voice cache is missing or incomplete; deleting partial files before extracting again");
             deleteTree(modelRoot);
             if (!modelRoot.mkdirs() && !modelRoot.isDirectory()) {
                 throw new IOException("Folio could not create its private Piper voice folder.");
@@ -288,15 +288,25 @@ public class PiperTtsPlugin extends Plugin {
                 recordTtsStage("Extracting compressed DaveFX voice archive into app storage");
                 extractTarBz2(input, modelRoot);
             }
-            recordTtsStage("Archive extracted; locating ONNX model and support files");
+            recordTtsStage("Archive extraction finished; checking model and support-file integrity");
             model = findFile(modelRoot, ".onnx");
             tokens = findNamedFile(modelRoot, "tokens.txt");
             phonemeData = findNamedDirectory(modelRoot, "espeak-ng-data");
+            if (!isVoiceFilesValid(model, tokens, phonemeData)) {
+                throw new IOException("The DaveFX archive extraction finished but its ONNX model, tokens.txt or eSpeak data is incomplete or too small.");
+            }
+            File marker = new File(modelRoot, ".voice-extraction-complete");
+            try (FileOutputStream output = new FileOutputStream(marker)) {
+                output.write("DaveFX Piper voice extraction completed successfully.\\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                output.getFD().sync();
+            }
+            recordTtsStage("Voice extraction verified and marked complete; model bytes: " + model.length() +
+                    "; tokens bytes: " + tokens.length() + "; eSpeak data bytes: " + directorySize(phonemeData));
         }
 
-        recordTtsStage("Validating voice files: ONNX model, tokens.txt and espeak-ng-data");
-        if (model == null || tokens == null || phonemeData == null) {
-            throw new IOException("The DaveFX archive is incomplete. It must contain an ONNX model, tokens.txt and espeak-ng-data.");
+        recordTtsStage("Validating complete voice cache before native engine creation");
+        if (!isVoiceCacheComplete(modelRoot, model, tokens, phonemeData)) {
+            throw new IOException("The DaveFX voice cache failed its integrity check. Folio will not pass incomplete files to Piper.");
         }
 
         recordTtsStage("Preparing Piper VITS model configuration");
@@ -308,7 +318,7 @@ public class PiperTtsPlugin extends Plugin {
         OfflineTtsModelConfig modelConfig = new OfflineTtsModelConfig();
         modelConfig.setVits(vits);
         modelConfig.setNumThreads(2);
-        modelConfig.setDebug(false);
+        modelConfig.setDebug(true);
 
         OfflineTtsConfig config = new OfflineTtsConfig();
         config.setModel(modelConfig);
@@ -318,6 +328,30 @@ public class PiperTtsPlugin extends Plugin {
         tts = new OfflineTts(null, config);
         recordTtsStage("Native Piper ONNX engine initialised successfully");
         return tts;
+    }
+
+    private static boolean isVoiceCacheComplete(File root, File model, File tokens, File phonemeData) {
+        File marker = new File(root, ".voice-extraction-complete");
+        return marker.isFile() && isVoiceFilesValid(model, tokens, phonemeData);
+    }
+
+    private static boolean isVoiceFilesValid(File model, File tokens, File phonemeData) {
+        return model != null && model.isFile() && model.length() >= 50L * 1024L * 1024L
+                && tokens != null && tokens.isFile() && tokens.length() >= 500
+                && phonemeData != null && phonemeData.isDirectory()
+                && directorySize(phonemeData) >= 1024L * 1024L;
+    }
+
+    private static long directorySize(File directory) {
+        if (directory == null || !directory.isDirectory()) return 0;
+        long total = 0;
+        File[] children = directory.listFiles();
+        if (children == null) return 0;
+        for (File child : children) {
+            if (child.isDirectory()) total += directorySize(child);
+            else if (child.isFile()) total += child.length();
+        }
+        return total;
     }
 
     private void recordTtsStage(String stage) {

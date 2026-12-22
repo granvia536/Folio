@@ -186,52 +186,6 @@ export default function App() {
     };
   }, []);
 
-  // Keep the Android home-screen widget in sync with the current book and saved page.
-  useEffect(() => {
-    if (!activeBook || !canUseFolioWidget()) return;
-    let cancelled = false;
-    const coverKey = `${activeBook.id}:${activeBook.coverUrl ?? ''}`;
-    (async () => {
-      if (widgetCoverCache.current.key !== coverKey) {
-        const data = activeBook.coverUrl
-          ? await makeWidgetCoverBase64(activeBook.coverUrl)
-          : undefined;
-        widgetCoverCache.current = { key: coverKey, data };
-      }
-      if (cancelled) return;
-      await FolioWidget.updateWidget({
-        bookId: activeBook.id,
-        title: activeBook.title,
-        author: activeBook.author,
-        chapter: (currentPage?.chapterIndex ?? activeBook.currentChapterIndex) + 1,
-        page: (currentPage?.pageInChapter ?? activeBook.currentPageInChapter) + 1,
-        coverBase64: widgetCoverCache.current.data,
-      }).catch((error) => console.warn('Could not refresh Folio home widget:', error));
-    })();
-    return () => { cancelled = true; };
-  }, [activeBook, currentPage?.chapterIndex, currentPage?.pageInChapter]);
-
-  // A widget tap while Folio is already open brings the selected book to the reader.
-  useEffect(() => {
-    const onWidgetOpen = (event: Event) => {
-      const raw = (event as CustomEvent).detail;
-      try {
-        const detail = typeof raw === 'string' ? JSON.parse(raw) : raw;
-        if (detail?.bookId) {
-          tts.stop();
-          setActiveBookId(String(detail.bookId));
-          setView('reader');
-          setSettingsOpen(false);
-          setIllustrationsOpen(false);
-        }
-      } catch {
-        // Ignore malformed widget intents.
-      }
-    };
-    window.addEventListener('folioWidgetOpen', onWidgetOpen);
-    return () => window.removeEventListener('folioWidgetOpen', onWidgetOpen);
-  }, [tts]);
-
   // Track viewport size for full-screen responsive pagination
   useEffect(() => {
     const onResize = () => {
@@ -397,6 +351,53 @@ export default function App() {
     units: narrationUnits,
     onUnitChange: handleUnitChange,
   });
+
+  // Keep the Android home-screen widget in sync with the current book and saved page.
+  useEffect(() => {
+    if (!activeBook || !canUseFolioWidget()) return;
+    let cancelled = false;
+    const coverKey = `${activeBook.id}:${activeBook.coverUrl ?? ''}`;
+    (async () => {
+      if (widgetCoverCache.current.key !== coverKey) {
+        const data = activeBook.coverUrl
+          ? await makeWidgetCoverBase64(activeBook.coverUrl)
+          : undefined;
+        widgetCoverCache.current = { key: coverKey, data };
+      }
+      if (cancelled) return;
+      await FolioWidget.updateWidget({
+        bookId: activeBook.id,
+        title: activeBook.title,
+        author: activeBook.author,
+        chapter: (currentPage?.chapterIndex ?? activeBook.currentChapterIndex) + 1,
+        page: (currentPage?.pageInChapter ?? activeBook.currentPageInChapter) + 1,
+        coverBase64: widgetCoverCache.current.data,
+      }).catch((error) => console.warn('Could not refresh Folio home widget:', error));
+    })();
+    return () => { cancelled = true; };
+  }, [activeBook, currentPage?.chapterIndex, currentPage?.pageInChapter]);
+
+  // A widget tap while Folio is already open brings the selected book to the reader.
+  useEffect(() => {
+    const onWidgetOpen = (event: Event) => {
+      const raw = (event as CustomEvent).detail;
+      try {
+        const detail = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (detail?.bookId) {
+          tts.stop();
+          setActiveBookId(String(detail.bookId));
+          setView('reader');
+          setSettingsOpen(false);
+          setIllustrationsOpen(false);
+        }
+      } catch {
+        // Ignore malformed widget intents.
+      }
+    };
+    window.addEventListener('folioWidgetOpen', onWidgetOpen);
+    return () => window.removeEventListener('folioWidgetOpen', onWidgetOpen);
+  }, [tts]);
+
 
   const openBook = (bookId: string) => {
     tts.stop();

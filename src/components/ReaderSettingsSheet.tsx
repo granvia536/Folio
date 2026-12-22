@@ -4,21 +4,12 @@ import {
   BookOpen,
   HardDrive,
   ImagePlus,
-  Loader2,
   Minus,
   Moon,
-  Pause,
-  Play,
   Plus,
-  SkipBack,
-  SkipForward,
-  Square,
   Sun,
-  Volume2,
   X,
 } from 'lucide-react';
-import type { Book, ReadingSettings, TTSEngine } from '../types';
-import { STUDIO_VOICES } from '../hooks/useTTS';
 
 interface ReaderSettingsSheetProps {
   open: boolean;
@@ -27,15 +18,6 @@ interface ReaderSettingsSheetProps {
   currentPageIndex: number;
   totalPages: number;
   settings: ReadingSettings;
-  ttsStatus: 'idle' | 'loading' | 'playing' | 'paused';
-  ttsLabel: string;
-  deviceVoices: SpeechSynthesisVoice[];
-  ttsError: string | null;
-  onClearTtsError: () => void;
-  onTogglePlay: () => void;
-  onStopTts: () => void;
-  onSkipPrev: () => void;
-  onSkipNext: () => void;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<ReadingSettings>) => void;
   onSelectChapter: (chapterIndex: number) => void;
@@ -54,15 +36,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   currentPageIndex,
   totalPages,
   settings,
-  ttsStatus,
-  ttsLabel,
-  deviceVoices,
-  ttsError,
-  onClearTtsError,
-  onTogglePlay,
-  onStopTts,
-  onSkipPrev,
-  onSkipNext,
   onClose,
   onUpdateSettings,
   onSelectChapter,
@@ -75,22 +48,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   const dragYRef = useRef<number | null>(null);
 
   if (!open) return null;
-
-  const cycleRate = () => {
-    const idx = RATES.findIndex((r) => Math.abs(r - settings.ttsRate) < 0.05);
-    const next = RATES[(idx + 1) % RATES.length];
-    onUpdateSettings({ ttsRate: next });
-  };
-
-  const setEngine = (engine: TTSEngine) => {
-    if (engine === settings.ttsEngine) return;
-    onStopTts();
-    const defaultVoice =
-      engine === 'studio'
-        ? 'Kore'
-        : deviceVoices[0]?.voiceURI || deviceVoices[0]?.name || '';
-    onUpdateSettings({ ttsEngine: engine, ttsVoice: defaultVoice });
-  };
 
   const pct = totalPages > 1 ? Math.round(((currentPageIndex + 1) / totalPages) * 100) : 100;
   const activeChapter = book.chapters[currentChapterIndex];
@@ -208,143 +165,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
             />
           </div>
         )}
-
-        {/* Audio Narration Module */}
-        <div className="mx-5 my-2 rounded-2xl border border-[#E2DDD2] dark:border-white/10 bg-[#F4F0E6] dark:bg-white/[0.04] p-3.5">
-          {ttsError && (
-            <div className="mb-2.5 flex items-center justify-between gap-2 rounded-lg bg-[#FEF3C7]/80 dark:bg-[#78350F]/40 px-3 py-1.5 text-[11px] text-[#78350F] dark:text-[#FDE68A]">
-              <span className="truncate">{ttsError}</span>
-              <button type="button" onClick={onClearTtsError} aria-label="Dismiss error">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Volume2 className="h-4 w-4 text-[#1E3A5F] dark:text-[#8FB4D9] shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-medium truncate">Read aloud</p>
-                <p className="text-[11px] text-[#666057] dark:text-[#9BA0A8] truncate">
-                  {ttsStatus === 'loading' ? 'Generating Studio voice…' : ttsLabel}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={onSkipPrev}
-                aria-label="Previous paragraph"
-                className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10"
-              >
-                <SkipBack className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onTogglePlay}
-                aria-label={ttsStatus === 'playing' ? 'Pause narration' : 'Play narration'}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1E3A5F] dark:bg-[#8FB4D9] text-white dark:text-[#0E1014]"
-              >
-                {ttsStatus === 'loading' ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : ttsStatus === 'playing' ? (
-                  <Pause className="h-4 w-4 fill-current" />
-                ) : (
-                  <Play className="h-4 w-4 fill-current ml-0.5" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={onSkipNext}
-                aria-label="Next paragraph"
-                className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10"
-              >
-                <SkipForward className="h-4 w-4" />
-              </button>
-              {ttsStatus !== 'idle' && (
-                <button
-                  type="button"
-                  onClick={onStopTts}
-                  aria-label="Stop narration"
-                  className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={cycleRate}
-                className="h-9 min-w-[44px] rounded-md px-1.5 font-numeric text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10"
-              >
-                {settings.ttsRate.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')}×
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2 pt-2.5 border-t border-[#E4DFD4] dark:border-white/8">
-            <div className="flex items-center gap-1 rounded-md bg-[#E7E2D6] dark:bg-white/[0.08] p-0.5">
-              <button
-                type="button"
-                onClick={() => setEngine('device')}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded-sm ${
-                  settings.ttsEngine === 'device'
-                    ? 'bg-white dark:bg-[#2C313E] text-[#1C1917] dark:text-white shadow-xs'
-                    : 'text-[#666057] dark:text-[#9BA0A8]'
-                }`}
-              >
-                Device
-              </button>
-              <button
-                type="button"
-                onClick={() => setEngine('studio')}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded-sm ${
-                  settings.ttsEngine === 'studio'
-                    ? 'bg-white dark:bg-[#2C313E] text-[#1C1917] dark:text-white shadow-xs'
-                    : 'text-[#666057] dark:text-[#9BA0A8]'
-                }`}
-              >
-                Studio
-              </button>
-            </div>
-
-            <select
-              value={settings.ttsVoice}
-              onChange={(e) => {
-                onStopTts();
-                onUpdateSettings({ ttsVoice: e.target.value });
-              }}
-              aria-label="Narration voice"
-              className="h-8 flex-1 min-w-[140px] rounded-md border border-[#DCD6C9] dark:border-white/12 bg-white dark:bg-[#12151B] px-2 text-[11px] outline-none"
-            >
-              {settings.ttsEngine === 'studio'
-                ? STUDIO_VOICES.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label}
-                    </option>
-                  ))
-                : deviceVoices.length > 0
-                ? deviceVoices.map((v) => (
-                    <option key={v.voiceURI} value={v.voiceURI}>
-                      {v.name} ({v.lang})
-                    </option>
-                  ))
-                : (
-                    <option value="">System default voice</option>
-                  )}
-            </select>
-
-            <label className="inline-flex items-center gap-1.5 text-[11px] text-[#666057] dark:text-[#9BA0A8] cursor-pointer whitespace-nowrap">
-              <input
-                type="checkbox"
-                checked={settings.autoTurnPage}
-                onChange={(e) => onUpdateSettings({ autoTurnPage: e.target.checked })}
-                className="h-3.5 w-3.5 rounded accent-[#1E3A5F] dark:accent-[#8FB4D9]"
-              />
-              Auto-turn
-            </label>
-          </div>
-        </div>
 
         {/* Display / Chapters Tabs */}
         <div className="px-5 pt-2">

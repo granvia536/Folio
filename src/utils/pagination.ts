@@ -62,7 +62,7 @@ function splitTextToFit(
   fontSize = 17
 ): { head: string; tail: string } {
   const words = text.split(/\s+/);
-  if (words.length <= 4 || maxLines < 1) {
+  if (maxLines < 1) {
     return { head: '', tail: text };
   }
 

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, Volume2, VolumeX } from 'lucide-react';
 import type { Book, BookPage, ReadingSettings } from '../types';
 import { ChapterPlate } from './ChapterPlate';
 
@@ -12,6 +13,9 @@ interface FoldableBookViewProps {
   onPageIndexChange: (nextIndex: number) => void;
   onParagraphTap?: (chapterIndex: number, paragraphIndex: number) => void;
   onRevealControls: () => void;
+  ttsActive: boolean;
+  ttsLoading: boolean;
+  onToggleTts: () => void;
 }
 
 interface PageSurfaceProps {
@@ -156,6 +160,9 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
   onPageIndexChange,
   onParagraphTap,
   onRevealControls,
+  ttsActive,
+  ttsLoading,
+  onToggleTts,
 }) => {
   const step = isSpread ? 2 : 1;
 
@@ -454,6 +461,22 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
       onPointerCancel={finishDrag}
       className="book-stage relative h-[100dvh] w-full overflow-hidden cursor-pointer bg-[#FBF9F4] dark:bg-[#080B10]"
     >
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          onToggleTts();
+        }}
+        aria-label={ttsActive ? 'Turn text to speech off' : 'Turn text to speech on'}
+        title={ttsActive ? 'Stop reading aloud' : 'Read aloud'}
+        className={`fixed left-3 top-[max(12px,env(safe-area-inset-top))] z-[120] flex h-10 w-10 items-center justify-center rounded-full border shadow-lg backdrop-blur-md transition-colors ${
+          ttsActive
+            ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white dark:border-[#8FB4D9] dark:bg-[#8FB4D9] dark:text-[#0E1014]'
+            : 'border-black/10 bg-[#FBF9F4]/90 text-[#1C1917] dark:border-white/15 dark:bg-[#171C25]/90 dark:text-[#E6E2D8]'
+        }`}
+      >
+        {ttsLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : ttsActive ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+      </button>
       {selectionAction && (
         <button
           type="button"

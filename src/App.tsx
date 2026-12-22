@@ -348,6 +348,10 @@ export default function App() {
     onUnitChange: handleUnitChange,
   });
 
+  useEffect(() => {
+    if (tts.error) setToast(tts.error);
+  }, [tts.error]);
+
   // Keep the Android home-screen widget in sync with the current book and saved page.
   useEffect(() => {
     if (!activeBook || !canUseFolioWidget()) return;

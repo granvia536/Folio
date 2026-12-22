@@ -106,14 +106,14 @@ jobs:
           if "jitpack.io" not in source:
               if "mavenCentral()" not in source:
                   raise SystemExit("Could not locate Maven Central in settings.gradle.")
-              source = source.replace("mavenCentral()", "mavenCentral()\\n            maven { url 'https://jitpack.io' }", 1)
+              source = source.replace("mavenCentral()", "mavenCentral()\n            maven { url 'https://jitpack.io' }", 1)
           settings.write_text(source)
           app_gradle = Path("android/app/build.gradle")
           source = app_gradle.read_text()
           if "sherpa-onnx:v1.13.5" not in source:
               source = source.replace(
                   "dependencies {",
-                  "dependencies {\\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\\n    implementation 'org.apache.commons:commons-compress:1.27.1'",
+                  "dependencies {\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\n    implementation 'org.apache.commons:commons-compress:1.27.1'",
                   1
               )
           app_gradle.write_text(source)

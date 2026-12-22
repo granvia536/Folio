@@ -179,6 +179,42 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
   } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
+  const [selectionAction, setSelectionAction] = useState<{ text: string; top: number; left: number } | null>(null);
+
+  // Show an in-reader translation action when the user selects book text.
+  useEffect(() => {
+    const updateSelectionAction = () => {
+      const selection = window.getSelection();
+      const selectedText = selection?.toString().trim() ?? '';
+      if (!selection || !selectedText || selection.rangeCount === 0) {
+        setSelectionAction(null);
+        return;
+      }
+
+      const anchor = selection.anchorNode;
+      const anchorElement = anchor instanceof Element ? anchor : anchor?.parentElement;
+      if (!anchorElement?.closest('[data-selectable-text]')) {
+        setSelectionAction(null);
+        return;
+      }
+
+      const rect = selection.getRangeAt(0).getBoundingClientRect();
+      if (!rect.width && !rect.height) {
+        setSelectionAction(null);
+        return;
+      }
+      const left = Math.max(12, Math.min(window.innerWidth - 172, rect.left + rect.width / 2 - 80));
+      const top = Math.max(12, rect.top - 48);
+      setSelectionAction({ text: selectedText, top, left });
+    };
+
+    document.addEventListener('selectionchange', updateSelectionAction);
+    window.addEventListener('resize', updateSelectionAction);
+    return () => {
+      document.removeEventListener('selectionchange', updateSelectionAction);
+      window.removeEventListener('resize', updateSelectionAction);
+    };
+  }, []);
 
   const canGoPrev = baseIndex > 0;
   const canGoNext = baseIndex + step < pages.length;
@@ -387,6 +423,19 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
       onPointerCancel={finishDrag}
       className="book-stage relative h-[100dvh] w-full overflow-hidden cursor-pointer bg-[#FBF9F4] dark:bg-[#080B10]"
     >
+      {selectionAction && (
+        <a
+          href={`https://translate.google.com/?sl=${settings.translationSourceLanguage}&tl=en&text=${encodeURIComponent(selectionAction.text)}&op=translate`}
+          target="_blank"
+          rel="noopener noreferrer"
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => setSelectionAction(null)}
+          className="fixed z-[100] inline-flex h-10 items-center justify-center rounded-full border border-white/15 bg-[#111318] px-4 text-xs font-medium text-white shadow-xl"
+          style={{ top: selectionAction.top, left: selectionAction.left }}
+        >
+          Translate to English
+        </a>
+      )}
       {isSpread ? (
         /* ======= FULL-SCREEN DUAL-SCREEN APPLE DUO SPREAD ======= */
         <div className="book-preserve-3d relative flex h-full w-full overflow-hidden">

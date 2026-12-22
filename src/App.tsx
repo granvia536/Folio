@@ -321,7 +321,6 @@ export default function App() {
 
   const handleUnitChange = useCallback(
     (unit: NarrationUnit) => {
-      if (!settings.autoTurnPage) return;
       const pageIdx = pages.findIndex((p) =>
         p.blocks.some(
           (blk) =>
@@ -340,7 +339,7 @@ export default function App() {
         }
       }
     },
-    [currentPageIndex, handlePageIndexChange, isSpread, pages, settings.autoTurnPage]
+    [currentPageIndex, handlePageIndexChange, isSpread, pages]
   );
 
   const tts = useTTS({

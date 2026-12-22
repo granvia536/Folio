@@ -60,7 +60,10 @@ export type FontFamilyMode = 'serif' | 'sans';
 export type SpreadMode = 'auto' | 'single' | 'spread';
 export type TTSEngine = 'device' | 'studio';
 
+export type TranslationSourceLanguage = 'es' | 'ca';
+
 export interface ReadingSettings {
+  translationSourceLanguage: TranslationSourceLanguage;
   theme: ThemeMode;
   fontSize: number; // 15 - 24
   lineHeight: number; // 1.55 - 1.95

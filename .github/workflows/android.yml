@@ -99,27 +99,26 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          settings = Path("android/settings.gradle")
-          if not settings.exists():
-              raise SystemExit("Capacitor settings.gradle was not generated.")
-          source = settings.read_text()
+          root_gradle = Path("android/build.gradle")
+          source = root_gradle.read_text()
           if "jitpack.io" not in source:
-              marker = "dependencyResolutionManagement"
+              marker = "allprojects"
               if marker not in source:
-                  raise SystemExit("Could not locate dependencyResolutionManagement in settings.gradle.")
+                  raise SystemExit("Could not locate allprojects repositories in android/build.gradle.")
               start = source.index(marker)
-              if "mavenCentral()" not in source[start:]:
-                  raise SystemExit("Could not locate Maven Central in dependency repositories.")
-              head, tail = source[:start], source[start:]
-              tail = tail.replace("mavenCentral()", "mavenCentral()\n            maven { url 'https://jitpack.io' }", 1)
-              source = head + tail
-          settings.write_text(source)
+              repo_start = source.index("repositories {", start)
+              source = source[:repo_start] + source[repo_start:].replace(
+                  "repositories {",
+                  "repositories {\\n        maven { url 'https://jitpack.io' }",
+                  1
+              )
+          root_gradle.write_text(source)
           app_gradle = Path("android/app/build.gradle")
           source = app_gradle.read_text()
           if "sherpa-onnx:v1.13.5" not in source:
               source = source.replace(
                   "dependencies {",
-                  "dependencies {\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\n    implementation 'org.apache.commons:commons-compress:1.27.1'",
+                  "dependencies {\\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\\n    implementation 'org.apache.commons:commons-compress:1.27.1'",
                   1
               )
           app_gradle.write_text(source)

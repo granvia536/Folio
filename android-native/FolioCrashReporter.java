@@ -97,19 +97,11 @@ public final class FolioCrashReporter {
         Context app = context.getApplicationContext();
         android.content.SharedPreferences prefs = app.getSharedPreferences("folio_crash_reporter", Context.MODE_PRIVATE);
         String safeStage = stage == null ? "Unknown" : stage;
+        // Persist each checkpoint without repeatedly deleting and recreating the Downloads
+        // report while a large voice archive is being decompressed. If the process dies,
+        // install() writes the last committed checkpoint to Downloads on the next launch.
         boolean saved = prefs.edit().putString("tts_attempt_stage", safeStage).commit();
         if (!saved) Log.e(TAG, "Could not persist Piper TTS stage");
-        if (!prefs.getBoolean("tts_attempt_active", false)) return;
-        int request = prefs.getInt("tts_attempt_request", -1);
-        try {
-            writeReport(app, "PIPER TTS ATTEMPT IN PROGRESS", null,
-                    "A new debug report was created when the user tried to start voice reading.\n" +
-                    "Piper request number: " + request + "\n" +
-                    "Last recorded TTS stage: " + safeStage + "\n" +
-                    "If the process stops here, this is the last operation Folio recorded.\n");
-        } catch (Throwable error) {
-            Log.e(TAG, "Could not update Piper attempt report", error);
-        }
     }
 
     public static void finishTtsAttempt(Context context, String result, Throwable error) {

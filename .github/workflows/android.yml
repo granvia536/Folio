@@ -104,9 +104,15 @@ jobs:
               raise SystemExit("Capacitor settings.gradle was not generated.")
           source = settings.read_text()
           if "jitpack.io" not in source:
-              if "mavenCentral()" not in source:
-                  raise SystemExit("Could not locate Maven Central in settings.gradle.")
-              source = source.replace("mavenCentral()", "mavenCentral()\n            maven { url 'https://jitpack.io' }", 1)
+              marker = "dependencyResolutionManagement"
+              if marker not in source:
+                  raise SystemExit("Could not locate dependencyResolutionManagement in settings.gradle.")
+              start = source.index(marker)
+              if "mavenCentral()" not in source[start:]:
+                  raise SystemExit("Could not locate Maven Central in dependency repositories.")
+              head, tail = source[:start], source[start:]
+              tail = tail.replace("mavenCentral()", "mavenCentral()\n            maven { url 'https://jitpack.io' }", 1)
+              source = head + tail
           settings.write_text(source)
           app_gradle = Path("android/app/build.gradle")
           source = app_gradle.read_text()

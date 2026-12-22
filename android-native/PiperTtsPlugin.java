@@ -56,15 +56,15 @@ public class PiperTtsPlugin extends Plugin {
         }
         final int request = requestVersion.incrementAndGet();
         activeCall = call;
-        FolioCrashReporter.setStage(getContext(), "Piper speak request received");
+        FolioCrashReporter.beginTtsAttempt(getContext(), request, VOICE_ARCHIVE);
         worker.execute(() -> {
             AudioTrack track = null;
             try {
-                FolioCrashReporter.setStage(getContext(), "Piper model initialising");
+                FolioCrashReporter.setTtsStage(getContext(), "Piper model initialising");
                 OfflineTts engine = ensureEngine();
                 if (request != requestVersion.get()) return;
 
-                FolioCrashReporter.setStage(getContext(), "Piper generating speech audio");
+                FolioCrashReporter.setTtsStage(getContext(), "Piper generating speech audio");
                 GenerationConfig generation = new GenerationConfig();
                 generation.setSid(0);
                 generation.setSpeed(1.0f);
@@ -88,7 +88,7 @@ public class PiperTtsPlugin extends Plugin {
                 );
                 if (minBuffer <= 0) throw new IOException("Android could not initialise audio playback.");
 
-                FolioCrashReporter.setStage(getContext(), "Android AudioTrack initialising");
+                FolioCrashReporter.setTtsStage(getContext(), "Android AudioTrack initialising");
                 track = new AudioTrack(
                         AudioManager.STREAM_MUSIC,
                         sampleRate,
@@ -123,24 +123,17 @@ public class PiperTtsPlugin extends Plugin {
                 if (request == requestVersion.get()) {
                     JSObject result = new JSObject();
                     result.put("finished", true);
+                    FolioCrashReporter.finishTtsAttempt(getContext(), "Speech playback completed successfully.", null);
                     call.resolve(result);
                 }
             } catch (Exception error) {
                 if (request == requestVersion.get()) {
                     Log.e("FolioPiper", "Offline Piper narration failed", error);
-                    try {
-                        FolioCrashReporter.writeReport(
-                                getContext(),
-                                "PIPER TTS FAILURE",
-                                error,
-                                "The app did not complete offline speech generation or playback.\n" +
-                                "Piper request number: " + request + "\n" +
-                                "Voice archive expected: " + VOICE_ARCHIVE + "\n" +
-                                "Playback stage: model load, speech generation, or audio output."
-                        );
-                    } catch (Throwable reportError) {
-                        Log.e("FolioPiper", "Could not write Piper diagnostic report", reportError);
-                    }
+                    FolioCrashReporter.finishTtsAttempt(
+                            getContext(),
+                            "Offline Piper narration did not complete. Voice archive expected: " + VOICE_ARCHIVE,
+                            error
+                    );
                     call.reject(error.getMessage() == null ? "Offline Piper narration failed." : error.getMessage());
                 }
             } finally {
@@ -166,6 +159,7 @@ public class PiperTtsPlugin extends Plugin {
         PluginCall pending = activeCall;
         activeCall = null;
         if (pending != null) {
+            FolioCrashReporter.finishTtsAttempt(getContext(), "Speech stopped by the user.", null);
             JSObject result = new JSObject();
             result.put("stopped", true);
             pending.resolve(result);
@@ -176,7 +170,7 @@ public class PiperTtsPlugin extends Plugin {
     private synchronized OfflineTts ensureEngine() throws Exception {
         if (tts != null) return tts;
 
-        FolioCrashReporter.setStage(getContext(), "Piper locating voice archive and model files");
+        FolioCrashReporter.setTtsStage(getContext(), "Piper locating voice archive and model files");
         SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         String savedTree = prefs.getString(TREE_URI, null);
         if (savedTree == null || savedTree.isEmpty()) {
@@ -224,7 +218,7 @@ public class PiperTtsPlugin extends Plugin {
         config.setModel(modelConfig);
         config.setMaxNumSentences(1);
         // The voice is extracted to app-private files, not packaged Android assets.
-        FolioCrashReporter.setStage(getContext(), "Piper ONNX engine created successfully");
+        FolioCrashReporter.setTtsStage(getContext(), "Piper ONNX engine created successfully");
         tts = new OfflineTts(null, config);
         return tts;
     }

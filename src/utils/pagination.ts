@@ -90,8 +90,8 @@ function splitTextToFit(
 
 
   return {
-    head: words.slice(0, bestCut).join(' ').trim(),
-    tail: words.slice(bestCut).join(' ').trim(),
+    head: words.slice(0, fitWordCount).join(' ').trim(),
+    tail: words.slice(fitWordCount).join(' ').trim(),
   };
 }
 

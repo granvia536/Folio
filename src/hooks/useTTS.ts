@@ -37,7 +37,7 @@ interface NativePiperTtsPlugin {
     eventName: 'speechProgress',
     listenerFunc: (progress: SpeechProgress) => void
   ): Promise<PluginListenerHandle>;
-  speak(options: { text: string }): Promise<{ finished?: boolean; stopped?: boolean }>;
+  speak(options: { text: string; speed: number }): Promise<{ finished?: boolean; stopped?: boolean }>;
   prepare(): Promise<{ ready?: boolean }>;
   stop(): Promise<void>;
   testVoice(): Promise<{ success?: boolean; message?: string; audioFile?: string }>;
@@ -47,20 +47,23 @@ const PiperTts = registerPlugin<NativePiperTtsPlugin>('PiperTts');
 
 interface UseTTSOptions {
   units: NarrationUnit[];
+  speed: number;
   onUnitChange?: (unit: NarrationUnit) => void;
 }
 
-export function useTTS({ units, onUnitChange }: UseTTSOptions) {
+export function useTTS({ units, speed, onUnitChange }: UseTTSOptions) {
   const [status, setStatus] = useState<'idle' | 'loading' | 'playing'>('idle');
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [error, setError] = useState<string | null>(null);
   const [speechProgress, setSpeechProgress] = useState<SpeechProgress | null>(null);
   const unitsRef = useRef(units);
+  const speedRef = useRef(speed);
   const onUnitChangeRef = useRef(onUnitChange);
   const sessionRef = useRef(0);
   const progressListenerRef = useRef<PluginListenerHandle | null>(null);
   const progressListenerReadyRef = useRef<Promise<void>>(Promise.resolve());
   unitsRef.current = units;
+  speedRef.current = speed;
   onUnitChangeRef.current = onUnitChange;
 
   const stop = useCallback(() => {
@@ -138,7 +141,7 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
 
     try {
       await progressListenerReadyRef.current;
-      const playback = PiperTts.speak({ text: unit.text });
+      const playback = PiperTts.speak({ text: unit.text, speed: speedRef.current });
       await playback;
       if (session !== sessionRef.current) return;
       await speakAtIndex(index + 1, session);

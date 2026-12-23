@@ -7,6 +7,12 @@ export interface NarrationUnit {
   text: string;
 }
 
+export interface SpeechProgress {
+  stage: string;
+  playing: boolean;
+  elapsedMs: number;
+}
+
 export interface VoiceTestProgress {
   step: number;
   totalSteps: number;
@@ -27,6 +33,10 @@ interface NativePiperTtsPlugin {
     eventName: 'voiceTestProgress',
     listenerFunc: (progress: VoiceTestProgress) => void
   ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'speechProgress',
+    listenerFunc: (progress: SpeechProgress) => void
+  ): Promise<PluginListenerHandle>;
   speak(options: { text: string }): Promise<{ finished?: boolean; stopped?: boolean }>;
   prepare(): Promise<{ ready?: boolean }>;
   stop(): Promise<void>;
@@ -44,6 +54,7 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
   const [status, setStatus] = useState<'idle' | 'loading' | 'playing'>('idle');
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [error, setError] = useState<string | null>(null);
+  const [speechProgress, setSpeechProgress] = useState<SpeechProgress | null>(null);
   const unitsRef = useRef(units);
   const onUnitChangeRef = useRef(onUnitChange);
   const sessionRef = useRef(0);
@@ -57,6 +68,7 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     }
     setStatus('idle');
     setCurrentIndex(-1);
+    setSpeechProgress(null);
   }, []);
 
   useEffect(() => () => {
@@ -70,6 +82,7 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     if (index < 0 || index >= list.length) {
       setStatus('idle');
       setCurrentIndex(-1);
+      setSpeechProgress(null);
       return;
     }
     if (!Capacitor.isNativePlatform()) {
@@ -85,9 +98,13 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     onUnitChangeRef.current?.(unit);
     setStatus('loading');
 
+    let progressListener: PluginListenerHandle | null = null;
     try {
+      progressListener = await PiperTts.addListener('speechProgress', (progress) => {
+        setSpeechProgress(progress);
+        if (progress.playing) setStatus('playing');
+      });
       const playback = PiperTts.speak({ text: unit.text });
-      setStatus('playing');
       await playback;
       if (session !== sessionRef.current) return;
       await speakAtIndex(index + 1, session);
@@ -97,12 +114,16 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
       setError(message);
       setStatus('idle');
       setCurrentIndex(-1);
+      setSpeechProgress({ stage: message, playing: false, elapsedMs: 0 });
+    } finally {
+      if (progressListener) await progressListener.remove();
     }
   }, []);
 
   const playFromIndex = useCallback((startIndex: number) => {
     const session = ++sessionRef.current;
     setError(null);
+    setSpeechProgress({ stage: 'Starting speech request', playing: false, elapsedMs: 0 });
     setStatus('loading');
     setCurrentIndex(-1);
     void (async () => {
@@ -153,6 +174,7 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     togglePlayPause,
     testVoice,
     prepare,
+    speechProgress,
     stop,
   };
 }

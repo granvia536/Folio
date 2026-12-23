@@ -10,6 +10,7 @@ export interface NarrationUnit {
 interface NativePiperTtsPlugin {
   speak(options: { text: string }): Promise<{ finished?: boolean; stopped?: boolean }>;
   stop(): Promise<void>;
+  testVoice(): Promise<{ success?: boolean; message?: string; audioFile?: string }>;
 }
 
 const PiperTts = registerPlugin<NativePiperTtsPlugin>('PiperTts');
@@ -93,6 +94,14 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     })();
   }, [speakAtIndex]);
 
+  const testVoice = useCallback(async () => {
+    if (!Capacitor.isNativePlatform()) {
+      throw new Error('The DaveFX voice tester is available in the Android app.');
+    }
+    if (status !== 'idle') stop();
+    return PiperTts.testVoice();
+  }, [status, stop]);
+
   const togglePlayPause = useCallback((defaultStartIndex = 0) => {
     if (status === 'idle') {
       playFromIndex(defaultStartIndex);
@@ -112,6 +121,7 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     clearError: () => setError(null),
     playFromIndex,
     togglePlayPause,
+    testVoice,
     stop,
   };
 }

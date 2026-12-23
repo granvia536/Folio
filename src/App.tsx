@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import type { Book, ChapterIllustration, ReadingSettings } from './types';
 import { SAMPLE_CLASSICS } from './data/sampleBooks';
 import { deleteBookById, getAllBooks, saveBook, saveBooks } from './utils/db';
-import { loadFullEnglishCallOfTheWild } from './utils/classics';
+import { loadFullEnglishCallOfTheWild, loadFullSpanishClassic } from './utils/classics';
 import { paginateBook } from './utils/pagination';
 import { lookupBookCover } from './utils/coverLookup';
 import { parseEbookFile } from './utils/ebookParser';
@@ -117,20 +117,29 @@ export default function App() {
       if (stored.length === 0) await saveBooks(SAMPLE_CLASSICS).catch(() => undefined);
       setBooks(library);
 
-      // Replace the short Call of the Wild demonstration extract with the
-      // complete original English edition. It is cached in the local library
-      // after the first successful download; the existing cover and book ID
-      // are retained. If offline, the sample remains available for now.
-      const callWild = library.find((book) => book.id === 'classic-call-wild');
-      if (callWild && callWild.totalWords < 20000) {
-        void loadFullEnglishCallOfTheWild(callWild).then(async (updated) => {
-          if (!updated || !alive) return;
-          await saveBook(updated);
+      // Replace the short English sample extracts with complete editions.
+      // All three upgrades run together so their library updates cannot overwrite
+      // one another; the original IDs, covers, and opening illustrations remain.
+      const upgradeCandidates = library.filter((book) =>
+        (book.id === 'classic-call-wild' && book.totalWords < 20000) ||
+        ((book.id === 'classic-eighty-days' || book.id === 'classic-alice-wonderland') && book.totalWords < 20000)
+      );
+      if (upgradeCandidates.length > 0) {
+        void Promise.all(upgradeCandidates.map(async (book) => {
+          if (book.id === 'classic-call-wild') return loadFullEnglishCallOfTheWild(book);
+          return loadFullSpanishClassic(book);
+        })).then(async (results) => {
+          const updates = results.filter((book): book is Book => book !== null);
+          if (!alive || updates.length === 0) return;
+          for (const updated of updates) {
+            await saveBook(updated);
+          }
           if (!alive) return;
-          library = library.map((book) => book.id === updated.id ? updated : book);
+          const byId = new Map(updates.map((book) => [book.id, book]));
+          library = library.map((book) => byId.get(book.id) ?? book);
           setBooks([...library]);
         }).catch((error) => {
-          console.info('The full English Call of the Wild edition could not be loaded yet:', error);
+          console.info('A complete classic edition could not be loaded yet:', error);
         });
       }
       const widgetLaunch: { bookId?: string } = canUseFolioWidget()

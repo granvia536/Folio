@@ -36,7 +36,9 @@ public class PdfLibraryPlugin extends Plugin {
             return;
         }
         try {
-            scanTree(call, Uri.parse(saved));
+            Uri savedTree = Uri.parse(saved);
+            notifyListeners("voiceFolderReady", new JSObject());
+            scanTree(call, savedTree);
         } catch (Exception e) {
             prefs.edit().remove(TREE_URI).apply();
             requestFolder(call);
@@ -66,6 +68,9 @@ public class PdfLibraryPlugin extends Plugin {
             getContext().getContentResolver().takePersistableUriPermission(treeUri, flags);
             getContext().getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
                     .edit().putString(TREE_URI, treeUri.toString()).apply();
+            // Start Piper preparation immediately after folder permission is saved,
+            // before the potentially lengthy recursive PDF scan begins.
+            notifyListeners("voiceFolderReady", new JSObject());
             scanTree(call, treeUri);
         } catch (Exception e) {
             call.reject("Could not keep access to that folder: " + e.getMessage());

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 export interface NarrationUnit {
   chapterIndex: number;
@@ -7,7 +7,26 @@ export interface NarrationUnit {
   text: string;
 }
 
+export interface VoiceTestProgress {
+  step: number;
+  totalSteps: number;
+  title: string;
+  detail: string;
+  elapsedMs: number;
+  entryNumber: number;
+  entryBytes: number;
+  expectedBytes: number;
+  totalBytes: number;
+  appMemoryMb: number;
+  heapLimitMb: number;
+  availableMemoryMb: number;
+}
+
 interface NativePiperTtsPlugin {
+  addListener(
+    eventName: 'voiceTestProgress',
+    listenerFunc: (progress: VoiceTestProgress) => void
+  ): Promise<PluginListenerHandle>;
   speak(options: { text: string }): Promise<{ finished?: boolean; stopped?: boolean }>;
   stop(): Promise<void>;
   testVoice(): Promise<{ success?: boolean; message?: string; audioFile?: string }>;
@@ -94,12 +113,17 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     })();
   }, [speakAtIndex]);
 
-  const testVoice = useCallback(async () => {
+  const testVoice = useCallback(async (onProgress: (progress: VoiceTestProgress) => void) => {
     if (!Capacitor.isNativePlatform()) {
       throw new Error('The DaveFX voice tester is available in the Android app.');
     }
     if (status !== 'idle') stop();
-    return PiperTts.testVoice();
+    const listener = await PiperTts.addListener('voiceTestProgress', onProgress);
+    try {
+      return await PiperTts.testVoice();
+    } finally {
+      await listener.remove();
+    }
   }, [status, stop]);
 
   const togglePlayPause = useCallback((defaultStartIndex = 0) => {

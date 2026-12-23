@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import type { Book, ChapterIllustration, ReadingSettings } from './types';
 import { SAMPLE_CLASSICS } from './data/sampleBooks';
 import { deleteBookById, getAllBooks, saveBook, saveBooks } from './utils/db';
+import { loadFullEnglishCallOfTheWild } from './utils/classics';
 import { paginateBook } from './utils/pagination';
 import { lookupBookCover } from './utils/coverLookup';
 import { parseEbookFile } from './utils/ebookParser';
@@ -115,6 +116,23 @@ export default function App() {
       let library = stored.length > 0 ? stored : [...SAMPLE_CLASSICS];
       if (stored.length === 0) await saveBooks(SAMPLE_CLASSICS).catch(() => undefined);
       setBooks(library);
+
+      // Replace the short Call of the Wild demonstration extract with the
+      // complete original English edition. It is cached in the local library
+      // after the first successful download; the existing cover and book ID
+      // are retained. If offline, the sample remains available for now.
+      const callWild = library.find((book) => book.id === 'classic-call-wild');
+      if (callWild && callWild.totalWords < 20000) {
+        void loadFullEnglishCallOfTheWild(callWild).then(async (updated) => {
+          if (!updated || !alive) return;
+          await saveBook(updated);
+          if (!alive) return;
+          library = library.map((book) => book.id === updated.id ? updated : book);
+          setBooks([...library]);
+        }).catch((error) => {
+          console.info('The full English Call of the Wild edition could not be loaded yet:', error);
+        });
+      }
       const widgetLaunch: { bookId?: string } = canUseFolioWidget()
         ? await FolioWidget.consumeWidgetLaunch().catch(() => ({}))
         : {};

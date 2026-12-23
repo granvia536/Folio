@@ -120,3 +120,62 @@ export async function loadFullEnglishCallOfTheWild(book: Book): Promise<Book | n
     currentPageInChapter: 0,
   };
 }
+
+
+interface SpanishClassicEdition {
+  title: string;
+  author: string;
+  description: string;
+  fileName: string;
+  chapters: Chapter[];
+  totalWords: number;
+}
+
+const SPANISH_CLASSIC_IDS = new Set([
+  'classic-eighty-days',
+  'classic-alice-wonderland',
+]);
+
+/**
+ * Replaces the two short English demonstration extracts with complete Spanish
+ * editions prepared and completeness-checked during the Android build.
+ * Existing book IDs, covers, and first-chapter artwork are retained.
+ */
+export async function loadFullSpanishClassic(book: Book): Promise<Book | null> {
+  if (!SPANISH_CLASSIC_IDS.has(book.id) || book.totalWords >= 20000) {
+    return null;
+  }
+
+  const response = await fetch('/classics/spanish-classics.json', {
+    cache: 'force-cache',
+  });
+  if (!response.ok) {
+    throw new Error(`Spanish classics bundle returned HTTP ${response.status}`);
+  }
+  const editions = await response.json() as Record<string, SpanishClassicEdition>;
+  const edition = editions[book.id];
+  if (!edition || edition.chapters.length < (book.id === 'classic-eighty-days' ? 37 : 12)) {
+    throw new Error(`The complete Spanish edition is missing for ${book.id}`);
+  }
+  const measuredWords = edition.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0);
+  if (measuredWords < (book.id === 'classic-eighty-days' ? 35000 : 20000)) {
+    throw new Error(`Spanish edition failed its word-count check: ${measuredWords}`);
+  }
+
+  return {
+    ...book,
+    title: edition.title,
+    author: edition.author,
+    format: 'TXT',
+    fileName: edition.fileName,
+    fileSizeBytes: new TextEncoder().encode(JSON.stringify(edition)).length,
+    description: edition.description,
+    chapters: edition.chapters.map((chapter, index) => ({
+      ...chapter,
+      illustrations: index === 0 ? (book.chapters[0]?.illustrations ?? []) : [],
+    })),
+    totalWords: measuredWords,
+    currentChapterIndex: 0,
+    currentPageInChapter: 0,
+  };
+}

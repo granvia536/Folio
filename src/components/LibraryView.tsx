@@ -23,6 +23,7 @@ interface LibraryViewProps {
   onOpenBook: (bookId: string) => void;
   onDeleteBook: (bookId: string) => void;
   onGoScanner: () => void;
+  voicePreparationStage?: string | null;
 }
 
 /**
@@ -87,6 +88,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onOpenBook,
   onDeleteBook,
   onGoScanner,
+  voicePreparationStage,
 }) => {
   const [viewMode, setViewMode] = useState<'carousel' | 'grid'>('carousel');
   const [activeSlide, setActiveSlide] = useState(0);
@@ -205,6 +207,24 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           </button>
         </div>
       </header>
+
+      {voicePreparationStage && (
+        <div
+          title={voicePreparationStage}
+          role="status"
+          aria-live="polite"
+          className="fixed left-4 top-[calc(env(safe-area-inset-top)+3.7rem)] z-40 max-w-[75vw] rounded-full border border-white/15 bg-black/55 px-3 py-1.5 font-ui text-[11px] text-white/90 shadow-lg backdrop-blur-md"
+        >
+          {voicePreparationStage.toLowerCase().includes('ready')
+            ? 'DaveFX voice ready'
+            : voicePreparationStage.toLowerCase().includes('wait')
+              ? 'Waiting for PDF folder access'
+              : voicePreparationStage.toLowerCase().includes('fail') ||
+                  voicePreparationStage.toLowerCase().includes('could not')
+                ? 'DaveFX voice preparation failed'
+                : 'Preparing DaveFX voice'}
+        </div>
+      )}
 
       {viewMode === 'carousel' ? (
         <>

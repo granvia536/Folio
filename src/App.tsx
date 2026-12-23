@@ -325,15 +325,114 @@ export default function App() {
 
   const narrationUnits = useMemo<NarrationUnit[]>(() => {
     if (!activeBook) return [];
-    const list: NarrationUnit[] = [];
-    activeBook.chapters.forEach((ch, chIdx) => {
-      ch.paragraphs.forEach((text, pIdx) => {
-        if (text.trim().length > 0) {
-          list.push({ chapterIndex: chIdx, paragraphIndex: pIdx, text });
+
+    // EPUB/TXT paragraphs are often structural markup, while PDF paragraphs
+    // are also split by page layout. Build speech from continuous chapter text
+    // and divide it only at Spanish punctuation, never at visual line/page ends.
+    const groups = activeBook.format === 'PDF'
+      ? [activeBook.chapters.flatMap((chapter, chapterIndex) =>
+          chapter.paragraphs.map((text, paragraphIndex) => ({
+            chapterIndex,
+            paragraphIndex,
+            text,
+          }))
+        )]
+      : activeBook.chapters.map((chapter, chapterIndex) =>
+          chapter.paragraphs.map((text, paragraphIndex) => ({
+            chapterIndex,
+            paragraphIndex,
+            text,
+          }))
+        );
+
+    const result: NarrationUnit[] = [];
+    const punctuation = new Set(['.', '?', '!', '…', ',', ';', ':']);
+    const closingMarks = new Set(['"', "'", '”', '’', ')', ']', '}', '»']);
+    const abbreviations = new Set([
+      'sr', 'sra', 'srta', 'dr', 'dra', 'd', 'don', 'doña',
+      'etc', 'núm', 'n.º', 'pág', 'págs', 'ud', 'uds', 'aprox',
+    ]);
+
+    for (const group of groups) {
+      let combined = '';
+      const ranges: Array<{ start: number; end: number; chapterIndex: number; paragraphIndex: number }> = [];
+
+      for (const item of group) {
+        const part = item.text.replace(/\\s+/g, ' ').trim();
+        if (!part) continue;
+        if (combined) combined += ' ';
+        const start = combined.length;
+        combined += part;
+        ranges.push({
+          start,
+          end: combined.length,
+          chapterIndex: item.chapterIndex,
+          paragraphIndex: item.paragraphIndex,
+        });
+      }
+
+      if (!combined) continue;
+
+      const paragraphAt = (offset: number) =>
+        ranges.find((range) => offset >= range.start && offset < range.end) ?? ranges[ranges.length - 1];
+
+      let chunkStart = 0;
+      let index = 0;
+      while (index < combined.length) {
+        const mark = combined[index];
+        if (!punctuation.has(mark)) {
+          index += 1;
+          continue;
         }
-      });
-    });
-    return list;
+
+        // Do not split decimal numbers or common Spanish abbreviations at a dot.
+        if (mark === '.') {
+          const previous = combined[index - 1] ?? '';
+          const next = combined[index + 1] ?? '';
+          const tokenStart = combined.slice(0, index).search(/\\S+$/);
+          const token = combined.slice(tokenStart < 0 ? 0 : tokenStart, index).toLowerCase();
+          if (/\\d/.test(previous) && /\\d/.test(next)) {
+            index += 1;
+            continue;
+          }
+          if (abbreviations.has(token)) {
+            index += 1;
+            continue;
+          }
+        }
+
+        let end = index + 1;
+        while (end < combined.length && closingMarks.has(combined[end])) end += 1;
+        if (end === combined.length || /\\s/.test(combined[end])) {
+          const phrase = combined.slice(chunkStart, end).trim();
+          if (phrase) {
+            const source = paragraphAt(chunkStart);
+            result.push({
+              chapterIndex: source.chapterIndex,
+              paragraphIndex: source.paragraphIndex,
+              text: phrase,
+            });
+          }
+          while (end < combined.length && /\\s/.test(combined[end])) end += 1;
+          chunkStart = end;
+          index = end;
+        } else {
+          index += 1;
+        }
+      }
+
+      const remainder = combined.slice(chunkStart).trim();
+      if (remainder) {
+        const source = paragraphAt(chunkStart);
+        result.push({
+          chapterIndex: source.chapterIndex,
+          paragraphIndex: source.paragraphIndex,
+          text: remainder,
+        });
+      }
+    }
+
+    return result;
   }, [activeBook]);
 
   const handleUnitChange = useCallback(

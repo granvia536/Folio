@@ -1,241 +1,35 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-@layer base {
-  :root {
-    --font-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
-    --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-
-    /* Normal (Archival Paper) Palette */
-    --canvas: #F2EFE8;
-    --leaf: #FBF9F4;
-    --leaf-alt: #F6F3EC;
-    --ink: #1C1917;
-    --ink-muted: #666057;
-    --rule: #E2DDD2;
-    --accent: #1E3A5F;
-    --accent-soft: rgba(30, 58, 95, 0.08);
-    --hinge: #D4CEC2;
-  }
-
-  .dark {
-    /* Dark (Night Ink) Palette */
-    --canvas: #0E1014;
-    --leaf: #181B21;
-    --leaf-alt: #15181E;
-    --ink: #E6E2D8;
-    --ink-muted: #9BA0A8;
-    --rule: #2A2F38;
-    --accent: #8FB4D9;
-    --accent-soft: rgba(143, 180, 217, 0.12);
-    --hinge: #0A0C10;
-  }
-
-  html {
-    font-family: var(--font-sans);
-    background-color: var(--canvas);
-    color: var(--ink);
-  }
-
-  .dark body {
-    letter-spacing: 0.008em;
-  }
+:root {
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #080B10;
+  color: #E6E2D8;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%;
 }
 
-.font-editorial {
-  font-family: var(--font-serif);
+html, body, #root {
+  min-height: 100%;
+  margin: 0;
+  background: #080B10;
 }
 
-.font-ui {
-  font-family: var(--font-sans);
+body {
+  min-height: 100dvh;
+  overscroll-behavior: none;
 }
 
-.font-numeric {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+button, select {
+  font: inherit;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+button {
+  -webkit-tap-highlight-color: transparent;
 }
 
-/* Drop cap styling for chapter openers */
-.drop-cap::first-letter {
-  font-family: var(--font-serif);
-  font-size: 3.1em;
-  font-weight: 600;
-  line-height: 0.82;
-  float: left;
-  padding-right: 0.14em;
-  padding-top: 0.06em;
-  color: var(--ink);
-}
-
-
-/* Folio night reader: the moving slate, teal, olive and amber gradient used by Oddly. */
-.dark .book-stage {
-  background: linear-gradient(
-    180deg,
-    #647983 0%,
-    #557671 16%,
-    #6D784E 32%,
-    #4D563C 50%,
-    #353128 68%,
-    #1B1814 84%,
-    #06080B 100%
-  );
-  background-size: 100% 240%;
-  animation: folio-living-gradient 20s ease-in-out infinite alternate;
-}
-
-@keyframes folio-living-gradient {
-  0% {
-    background-position: 0% 0%;
-  }
-  50% {
-    background-position: 0% 52%;
-  }
-  100% {
-    background-position: 0% 100%;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dark .book-stage {
-    animation: none;
-    background-position: 0% 50%;
-  }
-}
-
-/* 3D Dual-Screen Folding Book Engine */
-.book-stage {
-  perspective: 2400px;
-  perspective-origin: 50% 48%;
-}
-
-.book-preserve-3d {
-  transform-style: preserve-3d;
-}
-
-.book-face {
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-
-.book-face-back {
-  transform: rotateY(180deg);
-}
-
-/* Inner spine fold crease shadows */
-.spine-shadow-left {
-  background: linear-gradient(
-    to left,
-    rgba(28, 25, 23, 0.14) 0%,
-    rgba(28, 25, 23, 0.06) 3.5%,
-    rgba(28, 25, 23, 0.015) 10%,
-    transparent 18%
-  );
-}
-
-.dark .spine-shadow-left {
-  background: linear-gradient(
-    to left,
-    rgba(0, 0, 0, 0.45) 0%,
-    rgba(0, 0, 0, 0.2) 4%,
-    rgba(0, 0, 0, 0.05) 11%,
-    transparent 20%
-  );
-}
-
-.spine-shadow-right {
-  background: linear-gradient(
-    to right,
-    rgba(28, 25, 23, 0.14) 0%,
-    rgba(28, 25, 23, 0.06) 3.5%,
-    rgba(28, 25, 23, 0.015) 10%,
-    transparent 18%
-  );
-}
-
-.dark .spine-shadow-right {
-  background: linear-gradient(
-    to right,
-    rgba(0, 0, 0, 0.45) 0%,
-    rgba(0, 0, 0, 0.2) 4%,
-    rgba(0, 0, 0, 0.05) 11%,
-    transparent 20%
-  );
-}
-
-/* Subtle paper grain overlay for tactile warmth */
-.paper-grain {
-  background-image: radial-gradient(rgba(28, 25, 23, 0.028) 1px, transparent 0);
-  background-size: 20px 20px;
-}
-
-.dark .paper-grain {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 0);
-  background-size: 22px 22px;
-}
-
-/* Stacked paper edges around book shell */
-.book-shell-shadow {
-  box-shadow:
-    0 24px 60px -22px rgba(28, 25, 23, 0.24),
-    0 8px 20px -10px rgba(28, 25, 23, 0.12),
-    0 1px 0 0 rgba(255, 255, 255, 0.65) inset;
-}
-
-.dark .book-shell-shadow {
-  box-shadow:
-    0 28px 70px -20px rgba(0, 0, 0, 0.72),
-    0 10px 24px -12px rgba(0, 0, 0, 0.52),
-    0 1px 0 0 rgba(255, 255, 255, 0.05) inset;
-}
-
-/* Archival monochrome plate inversion in dark mode (opt-in) */
-.dark .plate-invert-dark {
-  filter: invert(0.88) hue-rotate(180deg) brightness(0.95) contrast(1.06);
-}
-
-.dark .plate-dim-dark {
-  filter: brightness(0.84) contrast(1.05);
-}
-
-/* Reduced motion fallback */
-@media (prefers-reduced-motion: reduce) {
-  .folding-leaf-transition {
-    transition-duration: 0.12s !important;
-  }
-}
-
-/* Safe area bottom padding for Android gesture bars */
-.pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
-}
-
-/* Hide scrollbars cleanly for swipeable full-screen cover gallery */
-.scrollbar-none {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-.scrollbar-none::-webkit-scrollbar {
-  display: none;
-}
-
-/* Custom subtle scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(102, 96, 87, 0.28);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(102, 96, 87, 0.45);
+::selection {
+  background: rgba(143, 180, 217, 0.3);
 }

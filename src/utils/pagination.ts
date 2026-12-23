@@ -126,7 +126,7 @@ export function paginateBook(
   // Deliberately reserve extra room for Android's real font metrics. Canvas
   // measurement is slightly optimistic on some WebView/font combinations;
   // three spare lines prevent the final lines of a page being clipped.
-  const horizontalPad = (isSpread ? 84 : 48) + 22;
+  const horizontalPad = (isSpread ? 105 : 60) + 22;
   const verticalPad = (isSpread ? 72 : 68) + 84;
   const innerWidth = Math.max(220, pageWidthPx - horizontalPad);
   const innerHeight = Math.max(300, pageHeightPx - verticalPad);

@@ -27,6 +27,11 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Type-check Folio
         run: npm run lint
+      - name: Prepare complete Spanish classics for offline reading
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
+          python3 scripts/prepare_spanish_classics.py
       - name: Build original Folio reader
         run: npm run build
       - name: Generate Android project

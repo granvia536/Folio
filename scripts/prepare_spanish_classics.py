@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import subprocess
 import time
 import zipfile
 import xml.etree.ElementTree as ET
@@ -137,62 +138,75 @@ def epub_spine_chapters(data: bytes):
 
 
 def fetch_alice():
-    epub_url = "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/epub"
+    # Scanned 1927 Editorial Juventud edition, explicitly credited to
+    # Juan Gutiérrez Gili. Extract its searchable OCR text with Poppler.
+    url = "https://www.bancar.org.ar/wp-content/uploads/2022/06/Carroll-Alicia-en-el-pais-de-las-maravillas.pdf"
+    response = SESSION.get(url, timeout=90)
+    response.raise_for_status()
+    if not response.content.startswith(b"%PDF"):
+        raise RuntimeError("The Alice source did not return a PDF")
+    extracted = subprocess.run(
+        ["pdftotext", "-layout", "-", "-"],
+        input=response.content,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=True,
+        timeout=90,
+    ).stdout.decode("utf-8", errors="replace")
+    chapter_pattern = re.compile(
+        r"^\\s*CAP[IÍ]TULO\\s+(PRIMERO|SEGUNDO|TERCERO|CUARTO|QUINTO|SEXTO|S[ÉE]PTIMO|OCTAVO|NOVENO|D[ÉE]CIMO|UND[ÉE]CIMO|DUOD[ÉE]CIMO|[IVX]+)\\s*$",
+        re.IGNORECASE | re.MULTILINE,
+    )
+    headings = list(chapter_pattern.finditer(extracted))
+    if len(headings) != 12:
+        raise RuntimeError(f"Alice PDF chapter headings failed validation: found {len(headings)}")
     chapters = []
-    try:
-        epub_response = SESSION.get(
-            epub_url,
-            headers={"Referer": "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/descargar-epub"},
-            timeout=60
-        )
-        if epub_response.ok and epub_response.content.startswith(b"PK"):
-            chapters = epub_spine_chapters(epub_response.content)
-    except (requests.RequestException, zipfile.BadZipFile) as error:
-        print(f"Direct Alice EPUB download unavailable; trying the full reader page: {error}")
-    if not chapters:
-        # Fallback to the complete online reader if the host blocks the EPUB endpoint.
-        url = "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/ebook"
-        response = SESSION.get(url, timeout=60)
-        response.raise_for_status()
-        soup = BeautifulSoup(response.text, "html.parser")
-        headings = []
-        for heading in soup.find_all(re.compile(r"^h[1-6]$")):
-            title = re.sub(r"\\s+", " ", heading.get_text(" ", strip=True)).strip()
-            if re.match(r"^\\d{1,2}\\.\\s+", title):
-                headings.append((heading, title))
-        chapters = []
-        for heading, title in headings:
-            paragraphs = []
-            for node in heading.find_all_next():
-                if node.name and re.match(r"^h[1-6]$", node.name):
-                    next_title = re.sub(r"\\s+", " ", node.get_text(" ", strip=True)).strip()
-                    if re.match(r"^\\d{1,2}\\.\\s+", next_title):
-                        break
-                if node.name == "p":
-                    value = " ".join(node.stripped_strings)
-                    value = re.sub(r"\\s+", " ", value).strip()
-                    if value:
-                        paragraphs.append(value)
-            if paragraphs:
-                chapters.append({
-                    "id": f"alice-es-ch-{len(chapters) + 1}",
-                    "index": len(chapters),
-                    "title": title,
-                    "paragraphs": paragraphs,
-                    "wordCount": words(paragraphs),
-                    "illustrations": []
-                })
-        if not chapters:
-            title = soup.title.get_text(" ", strip=True) if soup.title else "no page title"
-            preview = soup.get_text(" ", strip=True)[:500]
-            raise RuntimeError(f"Textos.info returned no chapter text; title={title}; preview={preview}")
+    for index, heading in enumerate(headings):
+        end = headings[index + 1].start() if index + 1 < len(headings) else len(extracted)
+        section = extracted[heading.end():end]
+        lines = []
+        for raw_line in section.splitlines():
+            line = re.sub(r"\\s+", " ", raw_line).strip()
+            if not line or line.isdigit() or line.upper() == "ALICIA":
+                continue
+            if re.match(r"^\\d+\\.\\s*[-–]\\s*ALICIA\\b", line, re.IGNORECASE):
+                continue
+            lines.append(line)
+        # First surviving line is the chapter's printed subtitle.
+        if lines:
+            lines = lines[1:]
+        paragraphs = []
+        current = ""
+        for line in lines:
+            if current and current.endswith("-"):
+                current = current[:-1] + line
+            elif current:
+                current += " " + line
+            else:
+                current = line
+            # PDF layout inserts blank lines between most paragraphs; use
+            # sentence punctuation as a conservative fallback for long runs.
+            if re.search(r"[.!?][”’\"')\\]]?$", line) and len(current) > 250:
+                paragraphs.append(current.strip())
+                current = ""
+        if current.strip():
+            paragraphs.append(current.strip())
+        paragraphs = [p for p in paragraphs if p]
+        chapters.append({
+            "id": f"alice-es-ch-{index + 1}",
+            "index": index,
+            "title": f"Capítulo {index + 1}",
+            "paragraphs": paragraphs,
+            "wordCount": words(paragraphs),
+            "illustrations": []
+        })
     total = sum(ch["wordCount"] for ch in chapters)
-    if len(chapters) < 12 or total < 20000:
-        raise RuntimeError(f"Alice text failed completeness check: {len(chapters)} chapters, {total} words")
+    if total < 20000 or any(ch["wordCount"] < 500 for ch in chapters):
+        raise RuntimeError(f"Alice PDF text failed completeness check: {len(chapters)} chapters, {total} words")
     return {
         "title": "Alicia en el país de las maravillas",
         "author": "Lewis Carroll",
-        "description": "Texto íntegro en español. Traducción de Juan Gutiérrez Gili (1927). Fuente: Textos.info.",
+        "description": "Texto íntegro en español. Traducción de Juan Gutiérrez Gili (Editorial Juventud, 1927). Fuente: edición digitalizada de Bancar.",
         "fileName": "alicia-en-el-pais-de-las-maravillas-es.txt",
         "chapters": chapters,
         "totalWords": total

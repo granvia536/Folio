@@ -279,6 +279,7 @@ public class PiperTtsPlugin extends Plugin {
             return;
         }
         final int request = requestVersion.incrementAndGet();
+        final float speechSpeed = Math.max(0.7f, Math.min(1.3f, call.getFloat("speed", 1.0f)));
         activeCall = call;
         speechStartedAt = android.os.SystemClock.elapsedRealtime();
         publishSpeechProgress("Starting speech request", false);
@@ -296,14 +297,14 @@ public class PiperTtsPlugin extends Plugin {
                 java.util.List<String> chunks = splitSpeechText(text);
                 if (chunks.isEmpty()) throw new IOException("There is no readable text in this paragraph.");
                 recordTtsStage("Piper prepared " + chunks.size() + " complete sentence chunks; paragraph characters: " + text.length());
-                Future<GeneratedAudio> pendingAudio = speechGenerator.submit(() -> generateSpeech(engine, chunks.get(0), 1, chunks.size()));
+                Future<GeneratedAudio> pendingAudio = speechGenerator.submit(() -> generateSpeech(engine, chunks.get(0), 1, chunks.size(), speechSpeed));
                 for (int i = 0; i < chunks.size() && request == requestVersion.get(); i++) {
                     GeneratedAudio audio = pendingAudio.get();
                     if (request != requestVersion.get()) break;
                     if (i + 1 < chunks.size()) {
                         final int nextIndex = i + 1;
                         pendingAudio = speechGenerator.submit(() ->
-                                generateSpeech(engine, chunks.get(nextIndex), nextIndex + 1, chunks.size()));
+                                generateSpeech(engine, chunks.get(nextIndex), nextIndex + 1, chunks.size(), speechSpeed));
                     }
                     track = playGeneratedAudio(audio, request, track);
                     audio = null;
@@ -352,10 +353,10 @@ public class PiperTtsPlugin extends Plugin {
         });
     }
 
-    private GeneratedAudio generateSpeech(OfflineTts engine, String text, int chunkNumber, int totalChunks) throws Exception {
+    private GeneratedAudio generateSpeech(OfflineTts engine, String text, int chunkNumber, int totalChunks, float speed) throws Exception {
         GenerationConfig generation = new GenerationConfig();
         generation.setSid(0);
-        generation.setSpeed(1.0f);
+        generation.setSpeed(speed);
         generation.setSilenceScale(0.2f);
         String stage = "Generating speech audio for chunk " + chunkNumber + " of " + totalChunks +
                 " (" + text.length() + " characters)";

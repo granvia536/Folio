@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "public" / "classics" / "spanish-classics.json"
 ALICE_PDF = "https://www.bancar.org.ar/wp-content/uploads/2022/06/Carroll-Alicia-en-el-pais-de-las-maravillas.pdf"
-WORLD_PDF = "https://upload.wikimedia.org/wikipedia/commons/b/b3/La_vuelta_al_mundo_en_ochenta_d%C3%ADas_%281885%29.pdf"
+WIKISOURCE_API = "https://es.wikisource.org/w/api.php"
 ROMANS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII",
           "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX", "XXI", "XXII",
           "XXIII", "XXIV", "XXV", "XXVI", "XXVII", "XXVIII", "XXIX", "XXX", "XXXI",
@@ -66,67 +66,52 @@ class ParagraphParser(HTMLParser):
             self.current.append(data)
 
 def build_around_world() -> dict:
-    with tempfile.TemporaryDirectory() as temp:
-        pdf_path = Path(temp) / "la-vuelta-al-mundo-1885.pdf"
-        pdf_path.write_bytes(fetch(WORLD_PDF))
-        extracted = subprocess.run(
-            ["pdftotext", "-layout", str(pdf_path), "-"],
-            check=True, capture_output=True, text=True, encoding="utf-8", errors="replace"
-        ).stdout
-
-    lines = []
-    for line in extracted.replace("\r", "").split("\n"):
-        stripped = line.strip()
-        normalized = ascii_upper(stripped)
-        if not stripped or re.fullmatch(r"\d{1,3}", stripped):
-            lines.append("")
-            continue
-        if normalized in {
-            "LA VUELTA AL MUNDO", "EN OCHENTA DIAS", "LA VUELTA AL MUNDO EN OCHENTA DIAS",
-            "JULIO VERNE", "SAENZ DE JUBERA HERMANOS", "MADRID"
-        }:
-            continue
-        lines.append(stripped)
-
-    roman_pattern = re.compile(
-        r"^\s*(?:CAP[IÍ]TULO\s+)?(XXXVII|XXXVI|XXXV|XXXIV|XXXIII|XXXII|XXXI|XXX|XXIX|XXVIII|XXVII|XXVI|XXV|XXIV|XXIII|XXII|XXI|XX|XIX|XVIII|XVII|XVI|XV|XIV|XIII|XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)\.?\s*$",
-        re.IGNORECASE
-    )
-    matches = []
-    for index, line in enumerate(lines):
-        match = roman_pattern.match(ascii_upper(line))
-        if match:
-            matches.append((index, match.group(1).upper()))
-    if len(matches) != 37 or [roman for _, roman in matches] != ROMANS:
-        raise RuntimeError(
-            "La vuelta al mundo PDF must contain chapters I–XXXVII in order; "
-            f"found {len(matches)} markers: {[roman for _, roman in matches[:40]]}"
-        )
+    titles = [f"La vuelta al mundo en ochenta días/Capítulo {roman}" for roman in ROMANS]
+    params = urllib.parse.urlencode({
+        "action": "query",
+        "prop": "extracts",
+        "explaintext": "1",
+        "titles": "|".join(titles),
+        "format": "json",
+        "formatversion": "2"
+    })
+    payload = json.loads(fetch(f"{WIKISOURCE_API}?{params}").decode("utf-8"))
+    if "error" in payload:
+        raise RuntimeError(f"Wikisource export failed: {payload['error']}")
+    pages = {
+        page.get("title", ""): page.get("extract", "")
+        for page in payload.get("query", {}).get("pages", [])
+        if not page.get("missing")
+    }
 
     chapters = []
-    for chapter_index, (line_index, roman) in enumerate(matches):
-        end = matches[chapter_index + 1][0] if chapter_index + 1 < len(matches) else len(lines)
-        segment = lines[line_index + 1:end]
-        while segment and not segment[0].strip():
-            segment.pop(0)
-        # The printed chapter heading follows the Roman numeral, sometimes on
-        # two consecutive lines. Keep it as the chapter title, not body text.
-        title_lines = []
-        while segment and segment[0].strip() and len(title_lines) < 3:
-            candidate = segment[0].strip()
-            if len(candidate) > 100:
-                break
-            title_lines.append(candidate)
-            segment.pop(0)
-        title = re.sub(r"\s+", " ", " ".join(title_lines)).strip() or f"Capítulo {roman}"
-        paragraphs = paragraphs_from_lines(segment)
+    for chapter_index, roman in enumerate(ROMANS):
+        title = f"La vuelta al mundo en ochenta días/Capítulo {roman}"
+        raw = pages.get(title)
+        if not raw:
+            # MediaWiki may return canonical title capitalization/spacing.
+            raw = next((value for key, value in pages.items()
+                        if key.casefold().endswith(f"/capítulo {roman}".casefold())), "")
+        if not raw:
+            raise RuntimeError(f"Wikisource did not return chapter {roman}")
+        lines = [line.strip() for line in raw.replace("\r", "").split("\n")]
+        lines = [line for line in lines if line and not re.fullmatch(r"\d{1,3}", line)]
+        # The first lines contain the work/chapter heading and the printed
+        # chapter title. Keep the actual story paragraphs after those labels.
+        while lines and (
+            ascii_upper(lines[0]).startswith("LA VUELTA AL MUNDO")
+            or ascii_upper(lines[0]).startswith("CAPITULO ")
+            or ascii_upper(lines[0]) == roman
+        ):
+            lines.pop(0)
+        paragraphs = paragraphs_from_lines(lines)
         count = words(paragraphs)
         if count < 100:
-            raise RuntimeError(f"La vuelta al mundo chapter {roman} appears incomplete ({count} words)")
+            raise RuntimeError(f"Wikisource chapter {roman} appears incomplete ({count} words)")
         chapters.append({
             "id": f"80-es-ch-{chapter_index + 1}",
             "index": chapter_index,
-            "title": title,
+            "title": f"Capítulo {roman}",
             "paragraphs": paragraphs,
             "wordCount": count,
             "illustrations": []
@@ -139,9 +124,9 @@ def build_around_world() -> dict:
         "title": "La vuelta al mundo en ochenta días",
         "author": "Julio Verne",
         "translator": "Vicente Guimerá (1885)",
-        "source": "Wikisource scan of the complete 1885 Spanish edition",
-        "sourceUrl": WORLD_PDF,
-        "license": "Public domain scan; translated by Vicente Guimerá (1853–1902)",
+        "source": "Wikisource, complete Spanish 1885 edition",
+        "sourceUrl": "https://es.wikisource.org/wiki/La_vuelta_al_mundo_en_ochenta_d%C3%ADas",
+        "license": "CC BY-SA 4.0",
         "chapters": chapters,
         "totalWords": total
     }

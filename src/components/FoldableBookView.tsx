@@ -209,7 +209,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
     update();
     const timer = window.setInterval(update, 250);
     return () => window.clearInterval(timer);
-  }, [preparationRunning, ttsLoading, ttsProgress]);
+  }, [preparationRunning, ttsLoading]);
 
   const translateSelection = useCallback(async () => {
     if (!selectionAction?.text || translationLoading) return;

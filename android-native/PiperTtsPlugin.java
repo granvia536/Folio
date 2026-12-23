@@ -50,6 +50,7 @@ public class PiperTtsPlugin extends Plugin {
     private volatile PluginCall activeCall;
     private volatile boolean voiceTestActive;
     private volatile long voiceTestStartedAt;
+    private volatile long speechStartedAt;
 
     @PluginMethod
     public void prepare(PluginCall call) {
@@ -272,6 +273,8 @@ public class PiperTtsPlugin extends Plugin {
         }
         final int request = requestVersion.incrementAndGet();
         activeCall = call;
+        speechStartedAt = android.os.SystemClock.elapsedRealtime();
+        publishSpeechProgress("Starting speech request", false);
         FolioCrashReporter.beginTtsAttempt(getContext(), request, VOICE_ARCHIVE);
         worker.execute(() -> {
             AudioTrack track = null;
@@ -310,6 +313,7 @@ public class PiperTtsPlugin extends Plugin {
                 }
             } catch (OutOfMemoryError error) {
                 if (request == requestVersion.get()) {
+                    publishSpeechProgress("Speech could not start: phone memory is insufficient", false);
                     Log.e("FolioPiper", "Out of memory during offline Piper narration", error);
                     try {
                         FolioCrashReporter.finishTtsAttempt(getContext(),
@@ -319,6 +323,7 @@ public class PiperTtsPlugin extends Plugin {
                 }
             } catch (Exception error) {
                 if (request == requestVersion.get()) {
+                    publishSpeechProgress("Speech could not start: " + (error.getMessage() == null ? "unknown error" : error.getMessage()), false);
                     Log.e("FolioPiper", "Offline Piper narration failed", error);
                     FolioCrashReporter.finishTtsAttempt(
                             getContext(),
@@ -384,6 +389,7 @@ public class PiperTtsPlugin extends Plugin {
             track.play();
         }
 
+        publishSpeechProgress("Reading aloud", true);
         FolioCrashReporter.setTtsStage(getContext(),
                 "Playing generated chunk; audio samples: " + samples.length +
                 "; sample rate: " + sampleRate);
@@ -594,6 +600,7 @@ public class PiperTtsPlugin extends Plugin {
         FolioCrashReporter.setTtsStage(getContext(),
                 stage + " | App memory used: " + usedMb + " MB; app heap limit: " + maxMb +
                 " MB; system memory available: " + freeSystemMb + " MB");
+        publishSpeechProgress(stage, false);
         if (voiceTestActive) {
             int step = 2;
             String title = "Preparing the voice files";
@@ -604,6 +611,15 @@ public class PiperTtsPlugin extends Plugin {
             else if (lower.contains("validat") || lower.contains("integrity") || lower.contains("cache")) { step = 3; title = "Validating extracted files"; }
             publishVoiceTestProgress(step, title, stage + " | App memory: " + usedMb + "/" + maxMb + " MB; available phone memory: " + freeSystemMb + " MB", -1, 0, 0, 0);
         }
+    }
+
+    private void publishSpeechProgress(String stage, boolean playing) {
+        if (activeCall == null) return;
+        JSObject event = new JSObject();
+        event.put("stage", stage == null ? "Preparing speech" : stage);
+        event.put("playing", playing);
+        event.put("elapsedMs", Math.max(0, android.os.SystemClock.elapsedRealtime() - speechStartedAt));
+        notifyListeners("speechProgress", event);
     }
 
     private void publishVoiceTestProgress(int step, String title, String detail,

@@ -21,7 +21,7 @@ type AppView = 'library' | 'scanner' | 'reader';
 const SETTINGS_KEY = 'folio_reader_settings_v1';
 
 const DEFAULT_SETTINGS: ReadingSettings = {
-  theme: 'normal',
+  theme: 'dark',
   translationSourceLanguage: 'es',
   fontSize: 17,
   lineHeight: 1.7,
@@ -42,11 +42,10 @@ function loadSettings(): ReadingSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...saved,
-      // The old 1.0 value was never connected to Piper; start existing installs
-      // at the new slightly slower default unless the user already chose a rate.
-      ttsRate: saved.ttsRate === undefined || saved.ttsRate === 1.0
-        ? DEFAULT_SETTINGS.ttsRate
-        : Math.max(0.7, Math.min(1.3, saved.ttsRate)),
+      // Start every app launch in dark mode at the requested DaveFX speed.
+      // The user can still change either setting during the session.
+      theme: 'dark',
+      ttsRate: 0.7,
     };
   } catch {
     return DEFAULT_SETTINGS;

@@ -108,6 +108,8 @@ def build_around_world() -> dict:
                         if key.casefold().endswith(f"/capítulo {roman}".casefold())), "")
         if not raw:
             raise RuntimeError(f"Wikisource did not return chapter {roman}; API returned page titles: {list(pages.keys())[:40]}")
+        if roman == "I":
+            print("DEBUG CHAPTER I WIKITEXT:", raw[:3000])
         # Strip the limited wiki markup used by the transcribed chapter pages.
         raw = re.sub(r"<!--.*?-->", "", raw, flags=re.DOTALL)
         raw = re.sub(r"<ref[^>]*>.*?</ref>", "", raw, flags=re.DOTALL | re.IGNORECASE)

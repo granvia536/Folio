@@ -131,20 +131,40 @@ def epub_spine_chapters(data: bytes):
 
 
 def fetch_alice():
-    url = "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/epub"
+    url = "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/ebook"
     response = SESSION.get(url, timeout=60)
     response.raise_for_status()
-    data = response.content
-    if not data.startswith(b"PK"):
-        raise RuntimeError("Textos.info did not return an EPUB archive")
-    chapters = epub_spine_chapters(data)
-    # Some EPUBs place the entire text in one XHTML spine item; split that item
-    # by its twelve numbered chapter headings rather than accepting a short extract.
-    if len(chapters) == 1:
-        raise RuntimeError("Alice EPUB did not expose separate chapter sections")
+    soup = BeautifulSoup(response.text, "html.parser")
+    headings = []
+    for heading in soup.find_all(re.compile(r"^h[1-6]$")):
+        title = re.sub(r"\\s+", " ", heading.get_text(" ", strip=True)).strip()
+        if re.match(r"^\\d{1,2}\\.\\s+", title):
+            headings.append((heading, title))
+    chapters = []
+    for heading, title in headings:
+        paragraphs = []
+        for node in heading.find_all_next():
+            if node.name and re.match(r"^h[1-6]$", node.name):
+                next_title = re.sub(r"\\s+", " ", node.get_text(" ", strip=True)).strip()
+                if re.match(r"^\\d{1,2}\\.\\s+", next_title):
+                    break
+            if node.name == "p":
+                value = " ".join(node.stripped_strings)
+                value = re.sub(r"\\s+", " ", value).strip()
+                if len(value) >= 35:
+                    paragraphs.append(value)
+        if paragraphs:
+            chapters.append({
+                "id": f"alice-es-ch-{len(chapters) + 1}",
+                "index": len(chapters),
+                "title": title,
+                "paragraphs": paragraphs,
+                "wordCount": words(paragraphs),
+                "illustrations": []
+            })
     total = sum(ch["wordCount"] for ch in chapters)
-    if len(chapters) < 12 or total < 20000:
-        raise RuntimeError(f"Alice text failed completeness check: {len(chapters)} sections, {total} words")
+    if len(chapters) != 12 or total < 20000:
+        raise RuntimeError(f"Alice text failed completeness check: {len(chapters)} chapters, {total} words")
     return {
         "title": "Alicia en el país de las maravillas",
         "author": "Lewis Carroll",
@@ -153,7 +173,6 @@ def fetch_alice():
         "chapters": chapters,
         "totalWords": total
     }
-
 
 def main():
     OUT.parent.mkdir(parents=True, exist_ok=True)

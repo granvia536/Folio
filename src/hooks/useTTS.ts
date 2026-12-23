@@ -58,6 +58,8 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
   const unitsRef = useRef(units);
   const onUnitChangeRef = useRef(onUnitChange);
   const sessionRef = useRef(0);
+  const progressListenerRef = useRef<PluginListenerHandle | null>(null);
+  const progressListenerReadyRef = useRef<Promise<void>>(Promise.resolve());
   unitsRef.current = units;
   onUnitChangeRef.current = onUnitChange;
 
@@ -68,7 +70,11 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     }
     setStatus('idle');
     setCurrentIndex(-1);
-    setSpeechProgress(null);
+    // Keep automatic voice-preparation status visible when changing books.
+    // If playback was active, return the bubble to the prepared/ready state.
+    setSpeechProgress((current) => current?.playing
+      ? { ...current, stage: 'DaveFX voice ready', playing: false }
+      : current);
   }, []);
 
   useEffect(() => () => {
@@ -77,13 +83,30 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
   }, []);
 
   useEffect(() => {
+    let alive = true;
+    const registration = PiperTts.addListener('speechProgress', (progress) => {
+      setSpeechProgress(progress);
+      if (progress.playing) setStatus('playing');
+    }).then((listener) => {
+      if (alive) progressListenerRef.current = listener;
+      else void listener.remove();
+    });
+    progressListenerReadyRef.current = registration.then(() => undefined);
+
     const onVoicePreparation = (event: Event) => {
       const detail = (event as CustomEvent<{ stage?: string }>).detail;
       if (!detail?.stage) return;
       setSpeechProgress({ stage: detail.stage, playing: false, elapsedMs: 0 });
     };
     window.addEventListener('folioVoicePreparation', onVoicePreparation);
-    return () => window.removeEventListener('folioVoicePreparation', onVoicePreparation);
+    return () => {
+      alive = false;
+      window.removeEventListener('folioVoicePreparation', onVoicePreparation);
+      if (progressListenerRef.current) {
+        void progressListenerRef.current.remove();
+        progressListenerRef.current = null;
+      }
+    };
   }, []);
 
   const speakAtIndex = useCallback(async (index: number, session: number) => {
@@ -108,18 +131,10 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     onUnitChangeRef.current?.(unit);
     setStatus('loading');
 
-    let progressListener: PluginListenerHandle | null = null;
     try {
-      progressListener = await PiperTts.addListener('speechProgress', (progress) => {
-        setSpeechProgress(progress);
-        if (progress.playing) setStatus('playing');
-      });
+      await progressListenerReadyRef.current;
       const playback = PiperTts.speak({ text: unit.text });
       await playback;
-      if (progressListener) {
-        await progressListener.remove();
-        progressListener = null;
-      }
       if (session !== sessionRef.current) return;
       await speakAtIndex(index + 1, session);
     } catch (err) {
@@ -129,8 +144,6 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
       setStatus('idle');
       setCurrentIndex(-1);
       setSpeechProgress({ stage: message, playing: false, elapsedMs: 0 });
-    } finally {
-      if (progressListener) await progressListener.remove();
     }
   }, []);
 
@@ -154,6 +167,7 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     const startedAt = Date.now();
     setSpeechProgress({ stage: 'Starting automatic DaveFX voice preparation', playing: false, elapsedMs: 0 });
     try {
+      await progressListenerReadyRef.current;
       await PiperTts.prepare();
       setSpeechProgress({
         stage: 'DaveFX voice ready',

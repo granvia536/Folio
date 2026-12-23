@@ -347,15 +347,6 @@ export default function App() {
     onUnitChange: handleUnitChange,
   });
 
-  // Load the native DaveFX engine while the reader is opening, not after Play.
-  useEffect(() => {
-    if (view === 'reader') {
-      void tts.prepare().catch((error) =>
-        console.warn('DaveFX voice preparation did not complete:', error)
-      );
-    }
-  }, [view, tts.prepare]);
-
   useEffect(() => {
     if (tts.error) setToast(tts.error);
   }, [tts.error]);

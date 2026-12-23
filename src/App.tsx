@@ -347,6 +347,12 @@ export default function App() {
     onUnitChange: handleUnitChange,
   });
 
+  // Start loading the DaveFX engine during app startup. If first-run folder
+  // permission is still missing, the folder scan retries as soon as it is granted.
+  useEffect(() => {
+    if (canAutoScanDevicePdfs()) void tts.prepare();
+  }, [tts.prepare]);
+
   useEffect(() => {
     if (tts.error) setToast(tts.error);
   }, [tts.error]);

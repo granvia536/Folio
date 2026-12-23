@@ -169,7 +169,7 @@ def fetch_alice():
             line = re.sub(r"\s+", " ", raw_line).strip()
             if not line or line.isdigit() or line.upper() == "ALICIA":
                 continue
-            if re.match(r"^\d+\\.\s*[-–]\s*ALICIA\\b", line, re.IGNORECASE):
+            if re.match(r"^\d+\.\s*[-–]\s*ALICIA\b", line, re.IGNORECASE):
                 continue
             lines.append(line)
         # First surviving line is the chapter's printed subtitle.

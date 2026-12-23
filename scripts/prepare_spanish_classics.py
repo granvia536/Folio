@@ -61,8 +61,8 @@ def fetch_verne():
         paragraphs = clean_paragraphs(content.select("p"))
         if not paragraphs:
             # Some Wikisource render variants use block divs rather than p tags.
-            rendered = content.get_text("\\n", strip=True)
-            paragraphs = [re.sub(r"\\s+", " ", line).strip() for line in rendered.splitlines() if line.strip()]
+            rendered = content.get_text("\n", strip=True)
+            paragraphs = [re.sub(r"\s+", " ", line).strip() for line in rendered.splitlines() if line.strip()]
         if not paragraphs:
             preview = content.get_text(" ", strip=True)[:500]
             raise RuntimeError(f"Wikisource chapter {roman}: no readable paragraphs; title={soup.title}; preview={preview}")
@@ -154,7 +154,7 @@ def fetch_alice():
         timeout=90,
     ).stdout.decode("utf-8", errors="replace")
     chapter_pattern = re.compile(
-        r"^\\s*CAP[IÍ]TULO\\s+(PRIMERO|SEGUNDO|TERCERO|CUARTO|QUINTO|SEXTO|S[ÉE]PTIMO|OCTAVO|NOVENO|D[ÉE]CIMO|UND[ÉE]CIMO|DUOD[ÉE]CIMO|[IVX]+)\\s*$",
+        r"^\s*CAP[IÍ]TULO\s+(PRIMERO|SEGUNDO|TERCERO|CUARTO|QUINTO|SEXTO|S[ÉE]PTIMO|OCTAVO|NOVENO|D[ÉE]CIMO|UND[ÉE]CIMO|DUOD[ÉE]CIMO|[IVX]+)\s*$",
         re.IGNORECASE | re.MULTILINE,
     )
     headings = list(chapter_pattern.finditer(extracted))
@@ -166,10 +166,10 @@ def fetch_alice():
         section = extracted[heading.end():end]
         lines = []
         for raw_line in section.splitlines():
-            line = re.sub(r"\\s+", " ", raw_line).strip()
+            line = re.sub(r"\s+", " ", raw_line).strip()
             if not line or line.isdigit() or line.upper() == "ALICIA":
                 continue
-            if re.match(r"^\\d+\\.\\s*[-–]\\s*ALICIA\\b", line, re.IGNORECASE):
+            if re.match(r"^\d+\\.\s*[-–]\s*ALICIA\\b", line, re.IGNORECASE):
                 continue
             lines.append(line)
         # First surviving line is the chapter's printed subtitle.
@@ -186,7 +186,7 @@ def fetch_alice():
                 current = line
             # PDF layout inserts blank lines between most paragraphs; use
             # sentence punctuation as a conservative fallback for long runs.
-            if re.search(r"[.!?][”’\"')\\]]?$", line) and len(current) > 250:
+            if re.search(r"[.!?][”’\"')\]]?$", line) and len(current) > 250:
                 paragraphs.append(current.strip())
                 current = ""
         if current.strip():

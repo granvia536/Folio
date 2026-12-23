@@ -82,7 +82,7 @@ public class PiperTtsPlugin extends Plugin {
             return;
         }
         final int request = requestVersion.incrementAndGet();
-        final float speechSpeed = Math.max(0.7f, Math.min(1.3f, call.getFloat("speed", 1.0f)));
+        final float speechSpeed = Math.max(0.7f, Math.min(1.3f, call.getFloat("speed", 0.7f)));
         activeCall = call;
         speechStartedAt = android.os.SystemClock.elapsedRealtime();
         publishSpeechProgress("Starting speech request", false);

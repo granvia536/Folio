@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "public" / "classics" / "spanish-classics.json"
 ALICE_PDF = "https://www.bancar.org.ar/wp-content/uploads/2022/06/Carroll-Alicia-en-el-pais-de-las-maravillas.pdf"
-WIKISOURCE_API = "https://es.wikisource.org/w/api.php"
+WORLD_PDF = "https://upload.wikimedia.org/wikipedia/commons/b/b3/La_vuelta_al_mundo_en_ochenta_d%C3%ADas_%281885%29.pdf"
 ROMANS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII",
           "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX", "XXI", "XXII",
           "XXIII", "XXIV", "XXV", "XXVI", "XXVII", "XXVIII", "XXIX", "XXX", "XXXI",
@@ -65,37 +65,73 @@ class ParagraphParser(HTMLParser):
         if self.depth and not self.skip:
             self.current.append(data)
 
-def fetch_wikisource_chapter(roman: str) -> list[str]:
-    page = f"La_vuelta_al_mundo_en_ochenta_días/Capítulo_{roman}"
-    params = urllib.parse.urlencode({
-        "action": "parse", "page": page, "prop": "text", "format": "json", "formatversion": "2"
-    })
-    payload = json.loads(fetch(f"{WIKISOURCE_API}?{params}").decode("utf-8"))
-    if "error" in payload:
-        raise RuntimeError(f"Wikisource chapter {roman}: {payload['error']}")
-    parser = ParagraphParser()
-    parser.feed(payload["parse"]["text"])
-    paragraphs = parser.paragraphs
-    if not paragraphs:
-        raise RuntimeError(f"Wikisource chapter {roman} contained no readable paragraphs")
-    return paragraphs
-
 def build_around_world() -> dict:
+    with tempfile.TemporaryDirectory() as temp:
+        pdf_path = Path(temp) / "la-vuelta-al-mundo-1885.pdf"
+        pdf_path.write_bytes(fetch(WORLD_PDF))
+        extracted = subprocess.run(
+            ["pdftotext", "-layout", str(pdf_path), "-"],
+            check=True, capture_output=True, text=True, encoding="utf-8", errors="replace"
+        ).stdout
+
+    lines = []
+    for line in extracted.replace("\r", "").split("\n"):
+        stripped = line.strip()
+        normalized = ascii_upper(stripped)
+        if not stripped or re.fullmatch(r"\d{1,3}", stripped):
+            lines.append("")
+            continue
+        if normalized in {
+            "LA VUELTA AL MUNDO", "EN OCHENTA DIAS", "LA VUELTA AL MUNDO EN OCHENTA DIAS",
+            "JULIO VERNE", "SAENZ DE JUBERA HERMANOS", "MADRID"
+        }:
+            continue
+        lines.append(stripped)
+
+    roman_pattern = re.compile(
+        r"^\s*(?:CAP[IÍ]TULO\s+)?(XXXVII|XXXVI|XXXV|XXXIV|XXXIII|XXXII|XXXI|XXX|XXIX|XXVIII|XXVII|XXVI|XXV|XXIV|XXIII|XXII|XXI|XX|XIX|XVIII|XVII|XVI|XV|XIV|XIII|XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)\.?\s*$",
+        re.IGNORECASE
+    )
+    matches = []
+    for index, line in enumerate(lines):
+        match = roman_pattern.match(ascii_upper(line))
+        if match:
+            matches.append((index, match.group(1).upper()))
+    if len(matches) != 37 or [roman for _, roman in matches] != ROMANS:
+        raise RuntimeError(
+            "La vuelta al mundo PDF must contain chapters I–XXXVII in order; "
+            f"found {len(matches)} markers: {[roman for _, roman in matches[:40]]}"
+        )
+
     chapters = []
-    for index, roman in enumerate(ROMANS):
-        paragraphs = fetch_wikisource_chapter(roman)
+    for chapter_index, (line_index, roman) in enumerate(matches):
+        end = matches[chapter_index + 1][0] if chapter_index + 1 < len(matches) else len(lines)
+        segment = lines[line_index + 1:end]
+        while segment and not segment[0].strip():
+            segment.pop(0)
+        # The printed chapter heading follows the Roman numeral, sometimes on
+        # two consecutive lines. Keep it as the chapter title, not body text.
+        title_lines = []
+        while segment and segment[0].strip() and len(title_lines) < 3:
+            candidate = segment[0].strip()
+            if len(candidate) > 100:
+                break
+            title_lines.append(candidate)
+            segment.pop(0)
+        title = re.sub(r"\s+", " ", " ".join(title_lines)).strip() or f"Capítulo {roman}"
+        paragraphs = paragraphs_from_lines(segment)
         count = words(paragraphs)
         if count < 100:
-            raise RuntimeError(f"Wikisource chapter {roman} looks incomplete ({count} words)")
+            raise RuntimeError(f"La vuelta al mundo chapter {roman} appears incomplete ({count} words)")
         chapters.append({
-            "id": f"80-es-ch-{index + 1}",
-            "index": index,
-            "title": f"Capítulo {roman}",
+            "id": f"80-es-ch-{chapter_index + 1}",
+            "index": chapter_index,
+            "title": title,
             "paragraphs": paragraphs,
             "wordCount": count,
             "illustrations": []
         })
-        time.sleep(0.12)
+
     total = sum(ch["wordCount"] for ch in chapters)
     if len(chapters) != 37 or total < 35000:
         raise RuntimeError(f"La vuelta al mundo failed completeness checks: {len(chapters)} chapters, {total} words")
@@ -103,9 +139,9 @@ def build_around_world() -> dict:
         "title": "La vuelta al mundo en ochenta días",
         "author": "Julio Verne",
         "translator": "Vicente Guimerá (1885)",
-        "source": "Wikisource, Spanish 1885 edition",
-        "sourceUrl": "https://es.wikisource.org/wiki/La_vuelta_al_mundo_en_ochenta_d%C3%ADas",
-        "license": "CC BY-SA 4.0",
+        "source": "Wikisource scan of the complete 1885 Spanish edition",
+        "sourceUrl": WORLD_PDF,
+        "license": "Public domain scan; translated by Vicente Guimerá (1853–1902)",
         "chapters": chapters,
         "totalWords": total
     }

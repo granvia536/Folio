@@ -389,7 +389,7 @@ export default function App() {
         if (mark === '.') {
           const previous = combined[index - 1] ?? '';
           const next = combined[index + 1] ?? '';
-          const tokenStart = combined.slice(0, index).search(/\\S+$/);
+          const tokenStart = combined.slice(0, index).search(/\S+$/);
           const token = combined.slice(tokenStart < 0 ? 0 : tokenStart, index).toLowerCase();
           if (/\d/.test(previous) && /\d/.test(next)) {
             index += 1;

@@ -358,7 +358,7 @@ export default function App() {
       const ranges: Array<{ start: number; end: number; chapterIndex: number; paragraphIndex: number }> = [];
 
       for (const item of group) {
-        const part = item.text.replace(/\\s+/g, ' ').trim();
+        const part = item.text.replace(/\s+/g, ' ').trim();
         if (!part) continue;
         if (combined) combined += ' ';
         const start = combined.length;
@@ -391,7 +391,7 @@ export default function App() {
           const next = combined[index + 1] ?? '';
           const tokenStart = combined.slice(0, index).search(/\\S+$/);
           const token = combined.slice(tokenStart < 0 ? 0 : tokenStart, index).toLowerCase();
-          if (/\\d/.test(previous) && /\\d/.test(next)) {
+          if (/\d/.test(previous) && /\d/.test(next)) {
             index += 1;
             continue;
           }
@@ -403,7 +403,7 @@ export default function App() {
 
         let end = index + 1;
         while (end < combined.length && closingMarks.has(combined[end])) end += 1;
-        if (end === combined.length || /\\s/.test(combined[end])) {
+        if (end === combined.length || /\s/.test(combined[end])) {
           const phrase = combined.slice(chunkStart, end).trim();
           if (phrase) {
             const source = paragraphAt(chunkStart);
@@ -413,7 +413,7 @@ export default function App() {
               text: phrase,
             });
           }
-          while (end < combined.length && /\\s/.test(combined[end])) end += 1;
+          while (end < combined.length && /\s/.test(combined[end])) end += 1;
           chunkStart = end;
           index = end;
         } else {

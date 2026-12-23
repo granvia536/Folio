@@ -26,6 +26,7 @@ interface ReaderSettingsSheetProps {
   onOpenIllustrations: () => void;
   onGoLibrary: () => void;
   onGoScanner: () => void;
+  onTestVoice: () => Promise<{ success?: boolean; message?: string; audioFile?: string }>;
 }
 
 const RATES = [0.85, 1.0, 1.15, 1.35, 1.6];
@@ -44,8 +45,11 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   onOpenIllustrations,
   onGoLibrary,
   onGoScanner,
+  onTestVoice,
 }) => {
   const [tab, setTab] = useState<'controls' | 'chapters'>('controls');
+  const [voiceTestRunning, setVoiceTestRunning] = useState(false);
+  const [voiceTestResult, setVoiceTestResult] = useState<string | null>(null);
   const dragYRef = useRef<number | null>(null);
 
   if (!open) return null;
@@ -311,6 +315,42 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                   <option value="es">Spanish</option>
                   <option value="ca">Catalan</option>
                 </select>
+              </div>
+
+              <div className="pt-3 border-t border-[#E8E3D8] dark:border-white/8">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-[#1C1917] dark:text-[#E6E2D8]">DaveFX voice file tester</p>
+                    <p className="mt-0.5 text-[11px] text-[#777066] dark:text-[#9BA0A8]">
+                      Checks the voice files, loads Piper and generates a Spanish audio sample.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={voiceTestRunning}
+                    onClick={async () => {
+                      setVoiceTestRunning(true);
+                      setVoiceTestResult(null);
+                      try {
+                        const result = await onTestVoice();
+                        setVoiceTestResult((result.message || 'Voice test passed.') +
+                          (result.audioFile ? ' Audio: ' + result.audioFile : ''));
+                      } catch (error) {
+                        setVoiceTestResult(error instanceof Error ? error.message : 'Voice test failed. See the Folio debug report in Downloads.');
+                      } finally {
+                        setVoiceTestRunning(false);
+                      }
+                    }}
+                    className="shrink-0 rounded-lg bg-[#1E3A5F] dark:bg-[#8FB4D9] px-3 py-2 text-xs font-medium text-white dark:text-[#0E1014] disabled:opacity-50"
+                  >
+                    {voiceTestRunning ? 'Testing…' : 'Test voice file'}
+                  </button>
+                </div>
+                {voiceTestResult && (
+                  <p role="status" className="mt-2 break-words text-[11px] text-[#666057] dark:text-[#9BA0A8]">
+                    {voiceTestResult}
+                  </p>
+                )}
               </div>
 
               {/* Invert ink drawings toggle */}

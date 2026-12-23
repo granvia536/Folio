@@ -152,6 +152,23 @@ interface FoldTransition {
   isAnimating: boolean;
 }
 
+// Update only the promoted folding layer while it moves. Avoid rendering the
+// entire book and all selectable text on every animation frame.
+function applyFoldFrame(
+  element: HTMLDivElement | null,
+  transition: FoldTransition,
+  isSpread: boolean
+) {
+  if (!element) return;
+  const progress = Math.max(0, Math.min(1, transition.progress));
+  const angle = isSpread ? 180 : 92;
+  const rotation = transition.direction === 'next'
+    ? -progress * angle
+    : isSpread ? progress * angle : -(1 - progress) * angle;
+  element.style.transform = `rotateY(${rotation}deg) translateZ(1px)`;
+  element.style.opacity = String(1 - Math.sin(progress * Math.PI) * 0.15);
+}
+
 export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
   pages,
   currentPageIndex,
@@ -175,7 +192,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
 
   const [fold, setFold] = useState<FoldTransition | null>(null);
   const foldRef = useRef<FoldTransition | null>(null);
-  foldRef.current = fold;
+  const foldLeafRef = useRef<HTMLDivElement>(null);
 
   const gestureRef = useRef<{
     x: number;
@@ -278,10 +295,13 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
         const eased = 1 - Math.pow(1 - rawT, 3);
         const current = startProgress + (targetProgress - startProgress) * eased;
 
+        const frame = { ...transition, progress: current, isAnimating: true };
+        foldRef.current = frame;
+        applyFoldFrame(foldLeafRef.current, frame, isSpread);
         if (rawT < 1) {
-          setFold({ ...transition, progress: current, isAnimating: true });
           rafRef.current = requestAnimationFrame(tick);
         } else {
+          foldRef.current = null;
           setFold(null);
           if (targetProgress === 1) {
             onPageIndexChange(transition.toIndex);
@@ -291,7 +311,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
 
       rafRef.current = requestAnimationFrame(tick);
     },
-    [onPageIndexChange]
+    [isSpread, onPageIndexChange]
   );
 
   const triggerTurn = useCallback(
@@ -308,6 +328,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
         progress: 0,
         isAnimating: true,
       };
+      foldRef.current = transition;
       setFold(transition);
       animateFoldTo(transition, 1, 480);
     },
@@ -390,8 +411,10 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
         progress,
         isAnimating: false,
       };
+      const firstFrame = !foldRef.current;
       foldRef.current = transition;
-      setFold(transition);
+      if (firstFrame) setFold(transition);
+      applyFoldFrame(foldLeafRef.current, transition, isSpread);
     } else if (dx > 0 && canGoPrev) {
       const progress = Math.max(0, Math.min(1, dx / travel));
       const transition: FoldTransition = {
@@ -401,8 +424,10 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
         progress,
         isAnimating: false,
       };
+      const firstFrame = !foldRef.current;
       foldRef.current = transition;
-      setFold(transition);
+      if (firstFrame) setFold(transition);
+      applyFoldFrame(foldLeafRef.current, transition, isSpread);
     }
   };
 
@@ -544,7 +569,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-30"
                 style={{
-                  background: `linear-gradient(to left, rgba(16,14,12,${0.2 * midCurve}) 0%, rgba(16,14,12,${0.06 * midCurve}) 45%, transparent 100%)`,
+                  background: 'linear-gradient(to left, rgba(16,14,12,0.10) 0%, rgba(16,14,12,0.03) 45%, transparent 100%)',
                 }}
               />
             )}
@@ -564,7 +589,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-30"
                 style={{
-                  background: `linear-gradient(to right, rgba(16,14,12,${0.2 * midCurve}) 0%, rgba(16,14,12,${0.06 * midCurve}) 45%, transparent 100%)`,
+                  background: 'linear-gradient(to right, rgba(16,14,12,0.10) 0%, rgba(16,14,12,0.03) 45%, transparent 100%)',
                 }}
               />
             )}
@@ -573,7 +598,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-30"
                 style={{
-                  background: `linear-gradient(to right, rgba(16,14,12,${0.22 * (1 - foldProgress)}) 0%, transparent 55%)`,
+                  background: 'linear-gradient(to right, rgba(16,14,12,0.12) 0%, transparent 55%)',
                 }}
               />
             )}
@@ -588,6 +613,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
           {/* Forward folding leaf */}
           {fold?.direction === 'next' && (
             <div
+              ref={foldLeafRef}
               className="book-preserve-3d pointer-events-none absolute inset-y-0 left-1/2 z-50 w-1/2 origin-left will-change-transform"
               style={{
                 transform: `rotateY(${-foldProgress * 180}deg) translateZ(1px)`,
@@ -606,7 +632,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                   aria-hidden="true"
                   className="absolute inset-0 z-30"
                   style={{
-                    background: `linear-gradient(to left, rgba(255,255,255,${0.08 * midCurve}) 0%, rgba(18,16,14,${0.18 * foldProgress}) 100%)`,
+                    background: 'linear-gradient(to left, rgba(255,255,255,0.05) 0%, rgba(18,16,14,0.12) 100%)',
                   }}
                 />
               </div>
@@ -621,7 +647,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                   aria-hidden="true"
                   className="absolute inset-0 z-30"
                   style={{
-                    background: `linear-gradient(to right, rgba(255,255,255,${0.08 * midCurve}) 0%, rgba(18,16,14,${0.14 * (1 - foldProgress)}) 100%)`,
+                    background: 'linear-gradient(to right, rgba(255,255,255,0.05) 0%, rgba(18,16,14,0.10) 100%)',
                   }}
                 />
               </div>
@@ -631,6 +657,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
           {/* Backward folding leaf */}
           {fold?.direction === 'prev' && (
             <div
+              ref={foldLeafRef}
               className="book-preserve-3d pointer-events-none absolute inset-y-0 left-0 z-50 w-1/2 origin-right will-change-transform"
               style={{
                 transform: `rotateY(${foldProgress * 180}deg) translateZ(1px)`,
@@ -687,7 +714,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-30"
                 style={{
-                  background: `linear-gradient(to right, rgba(0,0,0,${0.2 * (1 - foldProgress)}) 0%, transparent 50%)`,
+                  background: 'linear-gradient(to right, rgba(0,0,0,0.10) 0%, transparent 50%)',
                 }}
               />
             )}
@@ -695,6 +722,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
 
           {fold?.direction === 'next' && (
             <div
+              ref={foldLeafRef}
               className="book-face pointer-events-none absolute inset-0 z-40 origin-left will-change-transform shadow-2xl"
               style={{
                 transform: `rotateY(${-foldProgress * 92}deg) translateZ(1px)`,
@@ -711,7 +739,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                 aria-hidden="true"
                 className="absolute inset-0 z-30"
                 style={{
-                  background: `linear-gradient(to left, rgba(255,255,255,${0.08 * midCurve}) 0%, rgba(0,0,0,${0.18 * foldProgress}) 100%)`,
+                  background: 'linear-gradient(to left, rgba(255,255,255,0.05) 0%, rgba(0,0,0,0.12) 100%)',
                 }}
               />
             </div>
@@ -719,6 +747,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
 
           {fold?.direction === 'prev' && (
             <div
+              ref={foldLeafRef}
               className="book-face pointer-events-none absolute inset-0 z-40 origin-left will-change-transform shadow-2xl"
               style={{
                 transform: `rotateY(${-(1 - foldProgress) * 92}deg) translateZ(1px)`,
@@ -735,7 +764,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
                 aria-hidden="true"
                 className="absolute inset-0 z-30"
                 style={{
-                  background: `linear-gradient(to right, rgba(0,0,0,${0.16 * (1 - foldProgress)}) 0%, transparent 65%)`,
+                  background: 'linear-gradient(to right, rgba(0,0,0,0.10) 0%, transparent 65%)',
                 }}
               />
             </div>

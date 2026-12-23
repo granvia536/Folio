@@ -32,7 +32,7 @@ def clean_paragraphs(nodes):
             sup.decompose()
         value = " ".join(node.stripped_strings)
         value = re.sub(r"\s+", " ", value).strip()
-        if len(value) >= 35 and not value.startswith(("↑", "Volver", "Obtenido de")):
+        if value and not value.startswith(("↑", "Volver", "Obtenido de")):
             result.append(value)
     return result
 
@@ -151,7 +151,7 @@ def fetch_alice():
             if node.name == "p":
                 value = " ".join(node.stripped_strings)
                 value = re.sub(r"\\s+", " ", value).strip()
-                if len(value) >= 35:
+                if value:
                     paragraphs.append(value)
         if paragraphs:
             chapters.append({

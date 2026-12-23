@@ -59,69 +59,6 @@ async function fetchGutenbergText(): Promise<string> {
 }
 
 
-interface BundledSpanishClassic {
-  title: string;
-  author: string;
-  translator: string;
-  source: string;
-  sourceUrl: string;
-  license: string;
-  totalWords: number;
-  chapters: Chapter[];
-}
-
-/**
- * Replaces the two short English demonstration extracts with the complete
- * Spanish editions bundled into the APK by scripts/prepare_spanish_classics.py.
- * Existing book IDs, covers and opening illustrations are retained.
- */
-export async function loadFullSpanishClassic(book: Book): Promise<Book | null> {
-  const minimumWords = book.id === 'classic-eighty-days' ? 35000
-    : book.id === 'classic-alice-wonderland' ? 15000
-    : Number.POSITIVE_INFINITY;
-  if (book.totalWords >= minimumWords) return null;
-
-  const response = await fetch('/classics/spanish-classics.json', { cache: 'no-cache' });
-  if (!response.ok) {
-    throw new Error(`Bundled Spanish classics are unavailable (HTTP ${response.status}).`);
-  }
-  const editions = await response.json() as Record<string, BundledSpanishClassic>;
-  const edition = editions[book.id];
-  if (!edition || !Array.isArray(edition.chapters)) {
-    throw new Error(`The Spanish edition for ${book.id} is missing from this build.`);
-  }
-
-  const totalWords = edition.chapters.reduce((total, chapter) => total + chapter.wordCount, 0);
-  if (totalWords < minimumWords || edition.chapters.length < (book.id === 'classic-eighty-days' ? 37 : 12)) {
-    throw new Error(`The Spanish edition failed completeness checks (${edition.chapters.length} chapters, ${totalWords} words).`);
-  }
-
-  const chapters = edition.chapters.map((chapter, index) => ({
-    ...chapter,
-    illustrations: (
-      book.id === 'classic-alice-wonderland'
-        ? chapter.id === 'alice-es-ch-1'
-        : index === 0
-    ) ? (book.chapters[0]?.illustrations ?? []) : [],
-  }));
-
-  return {
-    ...book,
-    title: edition.title,
-    author: edition.author,
-    format: 'TXT',
-    fileName: book.id === 'classic-eighty-days'
-      ? 'la-vuelta-al-mundo-en-ochenta-dias-completa.txt'
-      : 'alicia-en-el-pais-de-las-maravillas-completa.txt',
-    fileSizeBytes: new TextEncoder().encode(JSON.stringify(edition)).length,
-    description: `Texto completo en español. Traducción: ${edition.translator}. Fuente: ${edition.source}. ${edition.sourceUrl}. ${edition.license}.`,
-    chapters,
-    totalWords,
-    currentChapterIndex: 0,
-    currentPageInChapter: 0,
-  };
-}
-
 /**
  * Replaces Folio's short demonstration extract with the complete original
  * English text from Project Gutenberg #215. The existing book ID and cover

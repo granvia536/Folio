@@ -34,6 +34,7 @@ import java.io.InputStream;
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @CapacitorPlugin(name = "PiperTts")
@@ -42,12 +43,34 @@ public class PiperTtsPlugin extends Plugin {
     private static final String TREE_URI = "tree_uri";
     private static final String VOICE_ARCHIVE = "vits-piper-es_ES-davefx-medium.tar.bz2";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService speechGenerator = Executors.newSingleThreadExecutor();
     private final AtomicInteger requestVersion = new AtomicInteger(0);
     private volatile OfflineTts tts;
     private volatile AudioTrack activeTrack;
     private volatile PluginCall activeCall;
     private volatile boolean voiceTestActive;
     private volatile long voiceTestStartedAt;
+
+    @PluginMethod
+    public void prepare(PluginCall call) {
+        worker.execute(() -> {
+            try {
+                recordTtsStage("Preparing DaveFX voice engine in the background");
+                ensureEngine();
+                JSObject result = new JSObject();
+                result.put("ready", true);
+                call.resolve(result);
+            } catch (OutOfMemoryError error) {
+                FolioCrashReporter.writeReport(getContext(), "PIPER PREPARATION FAILED", error,
+                        "Folio could not prepare the DaveFX voice engine.\\n");
+                call.reject("Folio could not prepare the DaveFX voice engine because Android ran out of memory.");
+            } catch (Exception error) {
+                FolioCrashReporter.writeReport(getContext(), "PIPER PREPARATION FAILED", error,
+                        "Folio could not prepare the DaveFX voice engine.\\n");
+                call.reject(error.getMessage() == null ? "Could not prepare the DaveFX voice engine." : error.getMessage());
+            }
+        });
+    }
 
     @PluginMethod
     public void testVoice(PluginCall call) {
@@ -57,10 +80,20 @@ public class PiperTtsPlugin extends Plugin {
         worker.execute(() -> {
             String stage = "Starting DaveFX voice file diagnostic";
             try {
-                publishVoiceTestProgress(1, "Checking the voice archive", "Finding the exact DaveFX .tar.bz2 file in the folder you selected for your books.", -1, 0, 0, 0);
-                recordTtsStage("Voice tester: verifying the compressed DaveFX archive");
-                String archiveCheck = verifyVoiceArchive();
-                recordTtsStage("Voice tester: archive passed; checking extracted files and native engine");
+                File cachedRoot = new File(getContext().getFilesDir(), "folio-piper-davefx");
+                File cachedModel = findFile(cachedRoot, ".onnx");
+                File cachedTokens = findNamedFile(cachedRoot, "tokens.txt");
+                File cachedEspeak = findNamedDirectory(cachedRoot, "espeak-ng-data");
+                String archiveCheck;
+                if (isVoiceCacheComplete(cachedRoot, cachedModel, cachedTokens, cachedEspeak)) {
+                    archiveCheck = "Skipped full archive decompression: the previously verified app-private DaveFX cache is complete.";
+                    publishVoiceTestProgress(1, "Using the verified voice cache", "Folio found the complete DaveFX model already extracted. It will not decompress the 81 MB archive again.", -1, 0, 0, 0);
+                } else {
+                    publishVoiceTestProgress(1, "Checking the voice archive", "The private cache is incomplete. Folio must verify the DaveFX archive before extracting it.", -1, 0, 0, 0);
+                    recordTtsStage("Voice tester: verifying the compressed DaveFX archive");
+                    archiveCheck = verifyVoiceArchive();
+                }
+                recordTtsStage("Voice tester: archive/cache passed; checking native engine");
                 publishVoiceTestProgress(2, "Checking and preparing voice files", "The archive passed its decompression check. Folio is checking the private voice cache and will extract the model and language support files if needed.", -1, 0, 0, 0);
                 OfflineTts engine = ensureEngine();
                 stage = "Native engine initialised; generating Spanish diagnostic sentence";
@@ -247,17 +280,22 @@ public class PiperTtsPlugin extends Plugin {
                 OfflineTts engine = ensureEngine();
                 if (request != requestVersion.get()) return;
 
-                // Generate and play one short sentence-sized piece at a time.
-                // This prevents a whole long paragraph's waveform being held in RAM.
-                java.util.List<String> chunks = splitSpeechText(text, 220);
+                // Generate the first short piece, then keep one following piece
+                // generating while Android plays the current piece.
+                java.util.List<String> chunks = splitSpeechText(text, 120);
                 if (chunks.isEmpty()) throw new IOException("There is no readable text in this paragraph.");
                 recordTtsStage("Piper prepared " + chunks.size() + " short speech chunks; paragraph characters: " + text.length());
-
+                Future<GeneratedAudio> pendingAudio = speechGenerator.submit(() -> generateSpeech(engine, chunks.get(0), 1, chunks.size()));
                 for (int i = 0; i < chunks.size() && request == requestVersion.get(); i++) {
-                    String chunk = chunks.get(i);
-                    recordTtsStage("Generating speech chunk " + (i + 1) + " of " + chunks.size() +
-                            "; characters: " + chunk.length());
-                    track = generateAndPlayChunk(engine, chunk, request, track);
+                    GeneratedAudio audio = pendingAudio.get();
+                    if (request != requestVersion.get()) break;
+                    if (i + 1 < chunks.size()) {
+                        final int nextIndex = i + 1;
+                        pendingAudio = speechGenerator.submit(() ->
+                                generateSpeech(engine, chunks.get(nextIndex), nextIndex + 1, chunks.size()));
+                    }
+                    track = playGeneratedAudio(audio, request, track);
+                    audio = null;
                 }
 
                 if (request == requestVersion.get()) {
@@ -301,25 +339,24 @@ public class PiperTtsPlugin extends Plugin {
         });
     }
 
-    private AudioTrack generateAndPlayChunk(
-            OfflineTts engine, String text, int request, AudioTrack existingTrack) throws Exception {
-        if (request != requestVersion.get()) return existingTrack;
+    private GeneratedAudio generateSpeech(OfflineTts engine, String text, int chunkNumber, int totalChunks) throws Exception {
         GenerationConfig generation = new GenerationConfig();
         generation.setSid(0);
         generation.setSpeed(1.0f);
         generation.setSilenceScale(0.2f);
-
         FolioCrashReporter.setTtsStage(getContext(),
-                "Piper generating speech audio without JNI progress callback for chunk (" +
-                        text.length() + " characters)");
-        // Use Sherpa's direct generation path. The JNI progress-callback path
-        // has been implicated in process termination on this device.
+                "Piper generating speech for short chunk " + chunkNumber + " of " + totalChunks +
+                        " (" + text.length() + " characters)");
         GeneratedAudio audio = engine.generateWithConfig(text, generation);
-        if (request != requestVersion.get()) return existingTrack;
         if (audio == null || audio.getSamples() == null || audio.getSamples().length == 0) {
             throw new IOException("Piper did not produce speech audio for a text chunk.");
         }
+        return audio;
+    }
 
+    private AudioTrack playGeneratedAudio(
+            GeneratedAudio audio, int request, AudioTrack existingTrack) throws Exception {
+        if (request != requestVersion.get()) return existingTrack;
         float[] samples = audio.getSamples();
         int sampleRate = audio.getSampleRate();
         AudioTrack track = existingTrack;
@@ -759,6 +796,7 @@ public class PiperTtsPlugin extends Plugin {
         tts = null;
         if (engine != null) engine.release();
         worker.shutdownNow();
+        speechGenerator.shutdownNow();
         super.handleOnDestroy();
     }
 }

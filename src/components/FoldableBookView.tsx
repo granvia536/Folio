@@ -193,6 +193,10 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
   const [fold, setFold] = useState<FoldTransition | null>(null);
   const foldRef = useRef<FoldTransition | null>(null);
   const foldLeafRef = useRef<HTMLDivElement>(null);
+  const setFoldLeafElement = useCallback((element: HTMLDivElement | null) => {
+    foldLeafRef.current = element;
+    if (element && foldRef.current) applyFoldFrame(element, foldRef.current, isSpread);
+  }, [isSpread]);
 
   const gestureRef = useRef<{
     x: number;
@@ -613,7 +617,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
           {/* Forward folding leaf */}
           {fold?.direction === 'next' && (
             <div
-              ref={foldLeafRef}
+              ref={setFoldLeafElement}
               className="book-preserve-3d pointer-events-none absolute inset-y-0 left-1/2 z-50 w-1/2 origin-left will-change-transform"
               style={{
                 transform: `rotateY(${-foldProgress * 180}deg) translateZ(1px)`,
@@ -657,7 +661,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
           {/* Backward folding leaf */}
           {fold?.direction === 'prev' && (
             <div
-              ref={foldLeafRef}
+              ref={setFoldLeafElement}
               className="book-preserve-3d pointer-events-none absolute inset-y-0 left-0 z-50 w-1/2 origin-right will-change-transform"
               style={{
                 transform: `rotateY(${foldProgress * 180}deg) translateZ(1px)`,
@@ -722,7 +726,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
 
           {fold?.direction === 'next' && (
             <div
-              ref={foldLeafRef}
+              ref={setFoldLeafElement}
               className="book-face pointer-events-none absolute inset-0 z-40 origin-left will-change-transform shadow-2xl"
               style={{
                 transform: `rotateY(${-foldProgress * 92}deg) translateZ(1px)`,
@@ -747,7 +751,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
 
           {fold?.direction === 'prev' && (
             <div
-              ref={foldLeafRef}
+              ref={setFoldLeafElement}
               className="book-face pointer-events-none absolute inset-0 z-40 origin-left will-change-transform shadow-2xl"
               style={{
                 transform: `rotateY(${-(1 - foldProgress) * 92}deg) translateZ(1px)`,

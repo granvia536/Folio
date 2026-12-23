@@ -365,11 +365,12 @@ export default function App() {
     onUnitChange: handleUnitChange,
   });
 
-  // Start loading the DaveFX engine during app startup. If first-run folder
-  // permission is still missing, the folder scan retries as soon as it is granted.
+  // Prepare DaveFX whenever the cover/library screen is shown, before a
+  // book is opened. Returning to covers is safe: the native module reuses the
+  // already-initialised engine instead of loading the model again.
   useEffect(() => {
-    if (canAutoScanDevicePdfs()) void tts.prepare();
-  }, [tts.prepare]);
+    if (view === 'library' && canAutoScanDevicePdfs()) void tts.prepare();
+  }, [view, tts.prepare]);
 
   useEffect(() => {
     if (tts.error) setToast(tts.error);
@@ -512,6 +513,7 @@ export default function App() {
           onOpenBook={openBook}
           onDeleteBook={handleDeleteBook}
           onGoScanner={() => leaveTo('scanner')}
+          voicePreparationStage={tts.speechProgress?.stage ?? null}
         />
       )}
 

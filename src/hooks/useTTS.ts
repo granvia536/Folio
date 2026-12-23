@@ -116,7 +116,11 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     if (index < 0 || index >= list.length) {
       setStatus('idle');
       setCurrentIndex(-1);
-      setSpeechProgress(null);
+      setSpeechProgress((current) => ({
+        stage: 'DaveFX voice ready',
+        playing: false,
+        elapsedMs: current?.elapsedMs ?? 0,
+      }));
       return;
     }
     if (!Capacitor.isNativePlatform()) {

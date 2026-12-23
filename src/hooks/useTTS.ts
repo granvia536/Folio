@@ -28,6 +28,7 @@ interface NativePiperTtsPlugin {
     listenerFunc: (progress: VoiceTestProgress) => void
   ): Promise<PluginListenerHandle>;
   speak(options: { text: string }): Promise<{ finished?: boolean; stopped?: boolean }>;
+  prepare(): Promise<{ ready?: boolean }>;
   stop(): Promise<void>;
   testVoice(): Promise<{ success?: boolean; message?: string; audioFile?: string }>;
 }
@@ -113,6 +114,11 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     })();
   }, [speakAtIndex]);
 
+  const prepare = useCallback(async () => {
+    if (!Capacitor.isNativePlatform()) return;
+    await PiperTts.prepare();
+  }, []);
+
   const testVoice = useCallback(async (onProgress: (progress: VoiceTestProgress) => void) => {
     if (!Capacitor.isNativePlatform()) {
       throw new Error('The DaveFX voice tester is available in the Android app.');
@@ -146,6 +152,7 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     playFromIndex,
     togglePlayPause,
     testVoice,
+    prepare,
     stop,
   };
 }

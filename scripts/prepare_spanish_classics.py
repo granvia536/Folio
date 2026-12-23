@@ -138,16 +138,19 @@ def epub_spine_chapters(data: bytes):
 
 def fetch_alice():
     epub_url = "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/epub"
-    epub_response = SESSION.get(
-        epub_url,
-        headers={"Referer": "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/descargar-epub"},
-        timeout=60
-    )
-    epub_response.raise_for_status()
-    if epub_response.content.startswith(b"PK"):
-        chapters = epub_spine_chapters(epub_response.content)
-    else:
-        # Fallback to the complete online reader if the host serves an HTML landing page.
+    chapters = []
+    try:
+        epub_response = SESSION.get(
+            epub_url,
+            headers={"Referer": "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/descargar-epub"},
+            timeout=60
+        )
+        if epub_response.ok and epub_response.content.startswith(b"PK"):
+            chapters = epub_spine_chapters(epub_response.content)
+    except (requests.RequestException, zipfile.BadZipFile) as error:
+        print(f"Direct Alice EPUB download unavailable; trying the full reader page: {error}")
+    if not chapters:
+        # Fallback to the complete online reader if the host blocks the EPUB endpoint.
         url = "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/ebook"
         response = SESSION.get(url, timeout=60)
         response.raise_for_status()

@@ -53,7 +53,9 @@ public class PiperTtsPlugin extends Plugin {
         worker.execute(() -> {
             String stage = "Starting DaveFX voice file diagnostic";
             try {
-                recordTtsStage("Voice tester: checking archive, extracted files and native engine");
+                recordTtsStage("Voice tester: verifying the compressed DaveFX archive");
+                String archiveCheck = verifyVoiceArchive();
+                recordTtsStage("Voice tester: archive passed; checking extracted files and native engine");
                 OfflineTts engine = ensureEngine();
                 stage = "Native engine initialised; generating Spanish diagnostic sentence";
                 recordTtsStage("Voice tester: generating test sentence with the DaveFX model");
@@ -70,6 +72,7 @@ public class PiperTtsPlugin extends Plugin {
                         "; sample rate: " + audio.getSampleRate() + "; saving WAV to Downloads");
                 String audioName = saveVoiceTestWav(audio);
                 String details = "Voice archive: " + VOICE_ARCHIVE + "\n" +
+                        "Archive verification: " + archiveCheck + "\n" +
                         "Archive located in the previously selected PDF folder.\n" +
                         "Extracted model: " + findFile(new File(getContext().getFilesDir(), "folio-piper-davefx"), ".onnx") + "\n" +
                         "Generated samples: " + audio.getSamples().length + "\n" +
@@ -92,6 +95,59 @@ public class PiperTtsPlugin extends Plugin {
                 call.reject(error.getMessage() == null ? "DaveFX voice diagnostic failed." : error.getMessage());
             }
         });
+    }
+
+    private String verifyVoiceArchive() throws Exception {
+        SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+        String savedTree = prefs.getString(TREE_URI, null);
+        if (savedTree == null || savedTree.isEmpty()) {
+            throw new IOException("Select your PDF folder first. Folio needs that folder to locate the DaveFX archive.");
+        }
+        Uri tree = Uri.parse(savedTree);
+        Uri archive = findVoiceArchive(tree, DocumentsContract.getTreeDocumentId(tree), 0);
+        if (archive == null) throw new IOException("Could not find " + VOICE_ARCHIVE + " in the selected folder.");
+        long totalBytes = 0;
+        long modelBytes = 0;
+        long tokenBytes = 0;
+        long espeakBytes = 0;
+        int entries = 0;
+        try (InputStream input = getContext().getContentResolver().openInputStream(archive)) {
+            if (input == null) throw new IOException("Could not open the DaveFX archive.");
+            try (TarArchiveInputStream tar = new TarArchiveInputStream(
+                    new BZip2CompressorInputStream(new BufferedInputStream(input)))) {
+                byte[] buffer = new byte[64 * 1024];
+                TarArchiveEntry entry;
+                while ((entry = tar.getNextTarEntry()) != null) {
+                    entries++;
+                    String name = entry.getName() == null ? "" : entry.getName().replace('\\', '/');
+                    long entryBytes = 0;
+                    int count;
+                    while ((count = tar.read(buffer)) != -1) {
+                        entryBytes += count;
+                        totalBytes += count;
+                        if (totalBytes > 1024L * 1024L * 1024L) {
+                            throw new IOException("The DaveFX archive expands beyond Folio's 1 GB safety limit.");
+                        }
+                    }
+                    String lower = name.toLowerCase(java.util.Locale.ROOT);
+                    if (lower.endsWith(".onnx")) modelBytes += entryBytes;
+                    if (lower.endsWith("tokens.txt")) tokenBytes += entryBytes;
+                    if (lower.contains("espeak-ng-data/")) espeakBytes += entryBytes;
+                }
+            }
+        } catch (IOException error) {
+            throw new IOException("The DaveFX .tar.bz2 archive failed its full decompression check: " +
+                    error.getMessage(), error);
+        }
+        if (entries == 0 || modelBytes < 50L * 1024L * 1024L ||
+                tokenBytes < 500 || espeakBytes < 1024L * 1024L) {
+            throw new IOException("The DaveFX archive is incomplete. Entries: " + entries +
+                    "; ONNX bytes: " + modelBytes + "; tokens bytes: " + tokenBytes +
+                    "; eSpeak data bytes: " + espeakBytes + ".");
+        }
+        return "Passed full decompression; " + entries + " entries; " + totalBytes +
+                " extracted bytes; ONNX " + modelBytes + " bytes; tokens " + tokenBytes +
+                " bytes; eSpeak data " + espeakBytes + " bytes";
     }
 
     private String saveVoiceTestWav(GeneratedAudio audio) throws IOException {

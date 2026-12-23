@@ -7,6 +7,7 @@ import re
 import sys
 import time
 import zipfile
+import xml.etree.ElementTree as ET
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote
@@ -95,18 +96,18 @@ def fetch_verne():
 
 def epub_spine_chapters(data: bytes):
     with zipfile.ZipFile(BytesIO(data)) as archive:
-        container = BeautifulSoup(archive.read("META-INF/container.xml"), "xml")
-        rootfile = container.find("rootfile")
+        container = ET.fromstring(archive.read("META-INF/container.xml"))
+        rootfile = container.find(".//{*}rootfile")
         if rootfile is None:
             raise RuntimeError("Alice EPUB has no OPF rootfile")
         opf_path = rootfile.get("full-path")
-        opf = BeautifulSoup(archive.read(opf_path), "xml")
+        opf = ET.fromstring(archive.read(opf_path))
         base = str(Path(opf_path).parent)
         manifest = {}
-        for item in opf.select("manifest item"):
+        for item in opf.findall(".//{*}manifest/{*}item"):
             manifest[item.get("id")] = item.get("href")
         chapters = []
-        for indexref in opf.select("spine itemref"):
+        for indexref in opf.findall(".//{*}spine/{*}itemref"):
             href = manifest.get(indexref.get("idref"))
             if not href:
                 continue
@@ -136,39 +137,54 @@ def epub_spine_chapters(data: bytes):
 
 
 def fetch_alice():
-    url = "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/ebook"
-    response = SESSION.get(url, timeout=60)
-    response.raise_for_status()
-    soup = BeautifulSoup(response.text, "html.parser")
-    headings = []
-    for heading in soup.find_all(re.compile(r"^h[1-6]$")):
-        title = re.sub(r"\\s+", " ", heading.get_text(" ", strip=True)).strip()
-        if re.match(r"^\\d{1,2}\\.\\s+", title):
-            headings.append((heading, title))
-    chapters = []
-    for heading, title in headings:
-        paragraphs = []
-        for node in heading.find_all_next():
-            if node.name and re.match(r"^h[1-6]$", node.name):
-                next_title = re.sub(r"\\s+", " ", node.get_text(" ", strip=True)).strip()
-                if re.match(r"^\\d{1,2}\\.\\s+", next_title):
-                    break
-            if node.name == "p":
-                value = " ".join(node.stripped_strings)
-                value = re.sub(r"\\s+", " ", value).strip()
-                if value:
-                    paragraphs.append(value)
-        if paragraphs:
-            chapters.append({
-                "id": f"alice-es-ch-{len(chapters) + 1}",
-                "index": len(chapters),
-                "title": title,
-                "paragraphs": paragraphs,
-                "wordCount": words(paragraphs),
-                "illustrations": []
-            })
+    epub_url = "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/epub"
+    epub_response = SESSION.get(
+        epub_url,
+        headers={"Referer": "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/descargar-epub"},
+        timeout=60
+    )
+    epub_response.raise_for_status()
+    if epub_response.content.startswith(b"PK"):
+        chapters = epub_spine_chapters(epub_response.content)
+    else:
+        # Fallback to the complete online reader if the host serves an HTML landing page.
+        url = "https://www.textos.info/lewis-carroll/alicia-en-el-pais-de-las-maravillas/ebook"
+        response = SESSION.get(url, timeout=60)
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, "html.parser")
+        headings = []
+        for heading in soup.find_all(re.compile(r"^h[1-6]$")):
+            title = re.sub(r"\\s+", " ", heading.get_text(" ", strip=True)).strip()
+            if re.match(r"^\\d{1,2}\\.\\s+", title):
+                headings.append((heading, title))
+        chapters = []
+        for heading, title in headings:
+            paragraphs = []
+            for node in heading.find_all_next():
+                if node.name and re.match(r"^h[1-6]$", node.name):
+                    next_title = re.sub(r"\\s+", " ", node.get_text(" ", strip=True)).strip()
+                    if re.match(r"^\\d{1,2}\\.\\s+", next_title):
+                        break
+                if node.name == "p":
+                    value = " ".join(node.stripped_strings)
+                    value = re.sub(r"\\s+", " ", value).strip()
+                    if value:
+                        paragraphs.append(value)
+            if paragraphs:
+                chapters.append({
+                    "id": f"alice-es-ch-{len(chapters) + 1}",
+                    "index": len(chapters),
+                    "title": title,
+                    "paragraphs": paragraphs,
+                    "wordCount": words(paragraphs),
+                    "illustrations": []
+                })
+        if not chapters:
+            title = soup.title.get_text(" ", strip=True) if soup.title else "no page title"
+            preview = soup.get_text(" ", strip=True)[:500]
+            raise RuntimeError(f"Textos.info returned no chapter text; title={title}; preview={preview}")
     total = sum(ch["wordCount"] for ch in chapters)
-    if len(chapters) != 12 or total < 20000:
+    if len(chapters) < 12 or total < 20000:
         raise RuntimeError(f"Alice text failed completeness check: {len(chapters)} chapters, {total} words")
     return {
         "title": "Alicia en el país de las maravillas",

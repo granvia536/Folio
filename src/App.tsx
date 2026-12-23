@@ -122,7 +122,9 @@ export default function App() {
 
       // Start the saved-folder scan immediately. Its voiceFolderReady event
       // starts DaveFX preparation before the potentially slower cover repairs.
-      const scanPromise = alive && canAutoScanDevicePdfs() ? PdfLibrary.scan() : null;
+      const scanPromise = alive && canAutoScanDevicePdfs()
+        ? PdfLibrary.scan().then((scan) => ({ scan }), (error) => ({ error }))
+        : null;
 
       // Retry records created by the previous cover-search version exactly once.
       const needsCoverRepair = library.filter(
@@ -141,7 +143,9 @@ export default function App() {
       try {
         // First run asks for one folder. Android remembers that permission for
         // later launches, so subsequent scans happen automatically.
-        const scan = await scanPromise;
+        const scanResult = await scanPromise;
+        if ('error' in scanResult) throw scanResult.error;
+        const scan = scanResult.scan;
         for (const item of scan.files ?? []) {
           if (!alive) return;
           const folderPath = item.relativePath.includes('/')

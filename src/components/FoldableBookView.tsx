@@ -199,6 +199,10 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
     !/ready|failed|waiting for|permission/i.test(ttsProgress)
   );
 
+  // Keep the bubble for preparation and initial speech loading only.
+  // Once DaveFX is ready, or narration is already playing, the reader stays clear.
+  const showSpeechStatus = ttsLoading || (!ttsActive && !/ready/i.test(ttsProgress));
+
   useEffect(() => {
     if (!ttsLoading && !preparationRunning) {
       setSpeechWaitSeconds(0);
@@ -497,10 +501,11 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
       >
         {ttsLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : ttsActive ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
       </button>
-      <section
-        aria-live="polite"
-        className="fixed left-3 top-[calc(max(12px,env(safe-area-inset-top))+3.25rem)] z-[120] max-w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-[#D6CEBE] bg-[#FBF9F4]/95 px-3 py-2 text-[#1C1917] shadow-xl backdrop-blur-md dark:border-[#343B48] dark:bg-[#171C25]/95 dark:text-[#E6E2D8]"
-      >
+      {showSpeechStatus && (
+        <section
+          aria-live="polite"
+          className="fixed left-3 top-[calc(max(12px,env(safe-area-inset-top))+3.25rem)] z-[120] max-w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-[#D6CEBE] bg-[#FBF9F4]/95 px-3 py-2 text-[#1C1917] shadow-xl backdrop-blur-md dark:border-[#343B48] dark:bg-[#171C25]/95 dark:text-[#E6E2D8]"
+        >
         <div className="flex items-center gap-2">
           {ttsLoading || preparationRunning
             ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
@@ -520,7 +525,8 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
         <p className="mt-1 max-w-full truncate text-[11px] text-[#6F685E] dark:text-[#A9B2C1]">
           {ttsProgress || 'Folio will prepare the voice automatically when the reader opens.'}
         </p>
-      </section>
+        </section>
+      )}
       {selectionAction && (
         <button
           type="button"

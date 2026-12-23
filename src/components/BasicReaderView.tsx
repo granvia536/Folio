@@ -25,7 +25,7 @@ export const BasicReaderView: React.FC<BasicReaderViewProps> = ({
   onChapterChange,
   onToggleTts,
 }) => {
-  const scrollerRef = useRef<HTMLElement>(null);
+  const scrollerRef = useRef<HTMLElement | null>(null);
   const chapter = book.chapters[chapterIndex] ?? book.chapters[0];
 
   useEffect(() => {

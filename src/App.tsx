@@ -30,7 +30,7 @@ const DEFAULT_SETTINGS: ReadingSettings = {
   invertPlatesInDark: true,
   ttsEngine: 'device',
   ttsVoice: '',
-  ttsRate: 1.0,
+  ttsRate: 0.9,
   autoTurnPage: true,
 };
 
@@ -38,7 +38,16 @@ function loadSettings(): ReadingSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<ReadingSettings>) };
+    const saved = JSON.parse(raw) as Partial<ReadingSettings>;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...saved,
+      // The old 1.0 value was never connected to Piper; start existing installs
+      // at the new slightly slower default unless the user already chose a rate.
+      ttsRate: saved.ttsRate === undefined || saved.ttsRate === 1.0
+        ? DEFAULT_SETTINGS.ttsRate
+        : Math.max(0.7, Math.min(1.3, saved.ttsRate)),
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -352,6 +361,7 @@ export default function App() {
 
   const tts = useTTS({
     units: narrationUnits,
+    speed: settings.ttsRate,
     onUnitChange: handleUnitChange,
   });
 

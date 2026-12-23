@@ -30,8 +30,6 @@ interface ReaderSettingsSheetProps {
   onTestVoice: (onProgress: (progress: VoiceTestProgress) => void) => Promise<{ success?: boolean; message?: string; audioFile?: string }>;
 }
 
-const RATES = [0.85, 1.0, 1.15, 1.35, 1.6];
-
 export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   open,
   book,
@@ -306,6 +304,32 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                       {opt.label}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              {/* DaveFX narration speed */}
+              <div className="pt-3 border-t border-[#E8E3D8] dark:border-white/8">
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-[#1C1917] dark:text-[#E6E2D8]">Voice speed</p>
+                    <p className="mt-0.5 text-[11px] text-[#777066] dark:text-[#9BA0A8]">Slower ← DaveFX → Faster</p>
+                  </div>
+                  <span className="font-mono text-xs tabular-nums">{settings.ttsRate.toFixed(2)}×</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.7}
+                  max={1.3}
+                  step={0.05}
+                  value={Math.max(0.7, Math.min(1.3, settings.ttsRate))}
+                  onChange={(e) => onUpdateSettings({ ttsRate: Number(e.target.value) })}
+                  aria-label="DaveFX voice speed"
+                  className="h-2 w-full cursor-pointer accent-[#1E3A5F] dark:accent-[#8FB4D9]"
+                />
+                <div className="mt-1 flex justify-between text-[10px] text-[#777066] dark:text-[#9BA0A8]">
+                  <span>Slower</span>
+                  <span>Normal</span>
+                  <span>Faster</span>
                 </div>
               </div>
 

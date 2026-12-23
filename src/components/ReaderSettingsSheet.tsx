@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
-import type { VoiceTestProgress } from '../hooks/useTTS';
+import React, { useRef, useState } from 'react';
 import type { Book, ReadingSettings } from '../types';
 import {
   ArrowLeft,
@@ -27,7 +26,6 @@ interface ReaderSettingsSheetProps {
   onOpenIllustrations: () => void;
   onGoLibrary: () => void;
   onGoScanner: () => void;
-  onTestVoice: (onProgress: (progress: VoiceTestProgress) => void) => Promise<{ success?: boolean; message?: string; audioFile?: string }>;
 }
 
 export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
@@ -44,24 +42,9 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   onOpenIllustrations,
   onGoLibrary,
   onGoScanner,
-  onTestVoice,
 }) => {
   const [tab, setTab] = useState<'controls' | 'chapters'>('controls');
-  const [voiceTestRunning, setVoiceTestRunning] = useState(false);
-  const [voiceTestResult, setVoiceTestResult] = useState<string | null>(null);
-  const [voiceTestOverlayOpen, setVoiceTestOverlayOpen] = useState(false);
-  const [voiceTestStartedAt, setVoiceTestStartedAt] = useState<number | null>(null);
-  const [voiceTestElapsedMs, setVoiceTestElapsedMs] = useState(0);
-  const [voiceTestProgress, setVoiceTestProgress] = useState<VoiceTestProgress | null>(null);
   const dragYRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (!voiceTestRunning || voiceTestStartedAt === null) return;
-    const timer = window.setInterval(() => {
-      setVoiceTestElapsedMs(Date.now() - voiceTestStartedAt);
-    }, 250);
-    return () => window.clearInterval(timer);
-  }, [voiceTestRunning, voiceTestStartedAt]);
 
   if (!open) return null;
 
@@ -354,49 +337,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                 </select>
               </div>
 
-              <div className="pt-3 border-t border-[#E8E3D8] dark:border-white/8">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-[#1C1917] dark:text-[#E6E2D8]">DaveFX voice file tester</p>
-                    <p className="mt-0.5 text-[11px] text-[#777066] dark:text-[#9BA0A8]">
-                      Checks the voice files, loads Piper and generates a Spanish audio sample.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={voiceTestRunning}
-                    onClick={async () => {
-                      setVoiceTestRunning(true);
-                      setVoiceTestOverlayOpen(true);
-                      setVoiceTestStartedAt(Date.now());
-                      setVoiceTestElapsedMs(0);
-                      setVoiceTestProgress(null);
-                      setVoiceTestResult(null);
-                      try {
-                        const result = await onTestVoice((progress) => {
-                          setVoiceTestProgress(progress);
-                          setVoiceTestElapsedMs(progress.elapsedMs);
-                        });
-                        setVoiceTestResult((result.message || 'Voice test passed.') +
-                          (result.audioFile ? ' Audio: ' + result.audioFile : ''));
-                      } catch (error) {
-                        setVoiceTestResult(error instanceof Error ? error.message : 'Voice test failed. See the Folio debug report in Downloads.');
-                      } finally {
-                        setVoiceTestRunning(false);
-                      }
-                    }}
-                    className="shrink-0 rounded-lg bg-[#1E3A5F] dark:bg-[#8FB4D9] px-3 py-2 text-xs font-medium text-white dark:text-[#0E1014] disabled:opacity-50"
-                  >
-                    {voiceTestRunning ? 'Testing…' : 'Test voice file'}
-                  </button>
-                </div>
-                {voiceTestResult && (
-                  <p role="status" className="mt-2 break-words text-[11px] text-[#666057] dark:text-[#9BA0A8]">
-                    {voiceTestResult}
-                  </p>
-                )}
-              </div>
-
               {/* Invert ink drawings toggle */}
               <label className="flex items-center justify-between gap-4 pt-2 border-t border-[#E8E3D8] dark:border-white/8 cursor-pointer">
                 <span className="text-xs text-[#666057] dark:text-[#9BA0A8]">
@@ -448,59 +388,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
         </div>
       </aside>
 
-      {voiceTestOverlayOpen && (
-        <div onClick={(event) => event.stopPropagation()} className="fixed inset-0 z-[90] flex items-center justify-center bg-[#0B0E13]/95 px-5 py-8 text-[#E6E2D8] backdrop-blur-md" role="dialog" aria-modal="true" aria-label="DaveFX voice test progress">
-          <div className="w-full max-w-md">
-            <div className="mb-6 flex items-center justify-between">
-              <div>
-                <p className="text-[11px] uppercase tracking-[0.18em] text-[#8FB4D9]">Folio · Offline voice diagnostic</p>
-                <h2 className="mt-2 font-editorial text-xl">DaveFX voice test</h2>
-              </div>
-              {voiceTestRunning && <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/20 border-t-[#8FB4D9]" aria-label="Working" />}
-            </div>
-
-            <div className="mb-5 flex items-end justify-between border-b border-white/10 pb-4">
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-white/50">Elapsed time</p>
-                <p className="mt-1 font-mono text-3xl tabular-nums">{Math.floor(voiceTestElapsedMs / 60000).toString().padStart(2, '0')}:{Math.floor((voiceTestElapsedMs % 60000) / 1000).toString().padStart(2, '0')}</p>
-              </div>
-              <p className="text-right text-xs text-white/55">{voiceTestProgress ? `Stage ${Math.min(voiceTestProgress.step, 7)} of 7` : 'Starting diagnostic'}</p>
-            </div>
-
-            <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-white/10">
-              <div className="h-full bg-[#8FB4D9] transition-all duration-500" style={{ width: `${voiceTestProgress ? Math.min(100, (Math.min(voiceTestProgress.step, 7) / 7) * 100) : 2}%` }} />
-            </div>
-
-            <div className="min-h-[142px] border-y border-white/10 py-5">
-              <h3 className="text-base font-medium">{voiceTestProgress?.title ?? 'Connecting to the Android voice tester'}</h3>
-              <p className="mt-2 text-sm leading-6 text-white/65">{voiceTestProgress?.detail ?? 'Folio is starting the diagnostic worker and locating the DaveFX voice archive.'}</p>
-              {voiceTestProgress && voiceTestProgress.entryNumber > 0 && (
-                <div className="mt-4 rounded-lg bg-white/[0.05] p-3">
-                  <div className="flex justify-between gap-3 text-xs">
-                    <span className="text-white/60">Archive entry {voiceTestProgress.entryNumber}</span>
-                    <span className="font-mono tabular-nums">{(voiceTestProgress.entryBytes / 1048576).toFixed(1)} MB{voiceTestProgress.expectedBytes > 0 ? ` / ${(voiceTestProgress.expectedBytes / 1048576).toFixed(1)} MB` : ''}</span>
-                  </div>
-                  <p className="mt-1 text-[10px] text-white/40">Total extracted or checked: {(voiceTestProgress.totalBytes / 1048576).toFixed(1)} MB</p>
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-3 gap-3 py-5">
-              <div><p className="text-[10px] text-white/45">Folio memory</p><p className="mt-1 font-mono text-sm tabular-nums">{voiceTestProgress ? `${voiceTestProgress.appMemoryMb} MB` : '—'}</p></div>
-              <div><p className="text-[10px] text-white/45">App heap limit</p><p className="mt-1 font-mono text-sm tabular-nums">{voiceTestProgress ? `${voiceTestProgress.heapLimitMb} MB` : '—'}</p></div>
-              <div><p className="text-[10px] text-white/45">Phone memory free</p><p className="mt-1 font-mono text-sm tabular-nums">{voiceTestProgress ? `${voiceTestProgress.availableMemoryMb} MB` : '—'}</p></div>
-            </div>
-
-            {voiceTestResult && <p role="status" className="mb-4 rounded-lg border border-white/15 bg-white/[0.05] p-3 text-xs leading-5 text-white/80">{voiceTestResult}</p>}
-            {!voiceTestRunning && (
-              <button type="button" onClick={() => setVoiceTestOverlayOpen(false)} className="w-full rounded-lg bg-[#8FB4D9] px-4 py-3 text-sm font-semibold text-[#0E1014]">
-                Close diagnostic
-              </button>
-            )}
-            {voiceTestRunning && <p className="mt-2 text-center text-[10px] text-white/40">Keep Folio open while the phone processes the voice files.</p>}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

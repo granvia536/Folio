@@ -126,8 +126,13 @@ export default function App() {
       );
       if (upgradeCandidates.length > 0) {
         void Promise.all(upgradeCandidates.map(async (book) => {
-          if (book.id === 'classic-call-wild') return loadFullEnglishCallOfTheWild(book);
-          return loadFullSpanishClassic(book);
+          try {
+            if (book.id === 'classic-call-wild') return await loadFullEnglishCallOfTheWild(book);
+            return await loadFullSpanishClassic(book);
+          } catch (error) {
+            console.info(`Complete edition could not be loaded for ${book.id}:`, error);
+            return null;
+          }
         })).then(async (results) => {
           const updates = results.filter((book): book is Book => book !== null);
           if (!alive || updates.length === 0) return;

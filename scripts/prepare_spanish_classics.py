@@ -24,9 +24,19 @@ ROMANS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XI
           "XXXII", "XXXIII", "XXXIV", "XXXV", "XXXVI", "XXXVII"]
 
 def fetch(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "FolioReader/1.0 (personal offline ebook build)"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return response.read()
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (compatible; FolioReader/1.0; +https://github.com/granvia536/Folio)",
+        "Accept": "application/json,text/html,application/pdf,*/*",
+    })
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code != 429 or attempt == 4:
+                raise
+            time.sleep(3 * (attempt + 1))
+    raise RuntimeError("The source server did not respond after retries.")
 
 def words(paragraphs: list[str]) -> int:
     return sum(len(re.findall(r"\S+", p)) for p in paragraphs)

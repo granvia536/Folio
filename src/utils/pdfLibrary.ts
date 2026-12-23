@@ -30,9 +30,20 @@ export const PdfLibrary = {
     // Register before scan(): Android emits this as soon as the saved folder
     // is available, before it starts walking the folder for PDFs.
     const listener = await NativePdfLibrary.addListener('voiceFolderReady', () => {
-      void PiperPreparation.prepare().catch((error) =>
-        console.warn('DaveFX voice preparation did not complete:', error)
-      );
+      window.dispatchEvent(new CustomEvent('folioVoicePreparation', {
+        detail: { stage: 'Starting automatic DaveFX voice preparation from the selected folder' },
+      }));
+      void PiperPreparation.prepare().then(() => {
+        window.dispatchEvent(new CustomEvent('folioVoicePreparation', {
+          detail: { stage: 'DaveFX voice ready' },
+        }));
+      }).catch((error) => {
+        const message = error instanceof Error ? error.message : 'Voice preparation could not complete.';
+        window.dispatchEvent(new CustomEvent('folioVoicePreparation', {
+          detail: { stage: 'Voice preparation failed: ' + message },
+        }));
+        console.warn('DaveFX voice preparation did not complete:', error);
+      });
     });
     try {
       return await NativePdfLibrary.scan();

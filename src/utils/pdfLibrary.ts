@@ -1,4 +1,10 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+
+interface NativePiperPreparation {
+  prepare(): Promise<{ ready?: boolean }>;
+}
+
+const PiperPreparation = registerPlugin<NativePiperPreparation>('PiperTts');
 
 export interface NativePdfFile {
   uri: string;
@@ -11,9 +17,33 @@ export interface NativePdfFile {
 interface PdfLibraryPlugin {
   scan(): Promise<{ files: NativePdfFile[]; rootName: string }>;
   readPdf(options: { uri: string }): Promise<{ base64: string }>;
+  addListener(
+    eventName: 'voiceFolderReady',
+    listenerFunc: () => void
+  ): Promise<PluginListenerHandle>;
 }
 
-export const PdfLibrary = registerPlugin<PdfLibraryPlugin>('PdfLibrary');
+const NativePdfLibrary = registerPlugin<PdfLibraryPlugin>('PdfLibrary');
+
+export const PdfLibrary = {
+  async scan(): Promise<{ files: NativePdfFile[]; rootName: string }> {
+    // Register before scan(): Android emits this as soon as the saved folder
+    // is available, before it starts walking the folder for PDFs.
+    const listener = await NativePdfLibrary.addListener('voiceFolderReady', () => {
+      void PiperPreparation.prepare().catch((error) =>
+        console.warn('DaveFX voice preparation did not complete:', error)
+      );
+    });
+    try {
+      return await NativePdfLibrary.scan();
+    } finally {
+      await listener.remove();
+    }
+  },
+  readPdf(options: { uri: string }): Promise<{ base64: string }> {
+    return NativePdfLibrary.readPdf(options);
+  },
+};
 
 export function canAutoScanDevicePdfs(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';

@@ -83,6 +83,7 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
   }, []);
 
   useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
     let alive = true;
     const registration = PiperTts.addListener('speechProgress', (progress) => {
       setSpeechProgress(progress);

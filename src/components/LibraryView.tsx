@@ -7,6 +7,8 @@ interface LibraryViewProps {
   onOpenBook: (bookId: string) => void;
   onDeleteBook: (bookId: string) => void;
   onGoScanner: () => void;
+  onSelectFolder: () => void;
+  folderStatus: string;
 }
 
 export const LibraryView: React.FC<LibraryViewProps> = ({
@@ -14,6 +16,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onOpenBook,
   onDeleteBook,
   onGoScanner,
+  onSelectFolder,
+  folderStatus,
 }) => {
   const sorted = [...books].sort((a, b) => (b.lastReadAt ?? b.addedAt) - (a.lastReadAt ?? a.addedAt));
 
@@ -50,11 +54,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         </div>
         <button
           type="button"
-          onClick={onGoScanner}
+          onClick={onSelectFolder}
           className="mt-6 flex h-12 w-full items-center justify-center gap-2 border border-white/15 text-sm text-white"
         >
           <HardDrive className="h-4 w-4" />
-          Add books from phone
+          Select books and voice folder
+        </button>
+        <p className="mt-2 text-xs text-white/55">{folderStatus || 'Choose the folder containing your PDF books and vits-piper-es_ES-davefx-medium.tar.bz2.'}</p>
+        <button
+          type="button"
+          onClick={onGoScanner}
+          className="mt-3 flex h-10 w-full items-center justify-center border border-white/10 text-xs text-white/70"
+        >
+          Import EPUB, TXT and other files
         </button>
       </div>
     </main>

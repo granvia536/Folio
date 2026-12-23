@@ -7,6 +7,8 @@ import { useTTS, type NarrationUnit } from './hooks/useTTS';
 import { LibraryView } from './components/LibraryView';
 import { MemoryCardScanner } from './components/MemoryCardScanner';
 import { BasicReaderView } from './components/BasicReaderView';
+import { canAutoScanDevicePdfs, fileFromBase64, PdfLibrary } from './utils/pdfLibrary';
+import { parseEbookFile } from './utils/ebookParser';
 
 type AppView = 'library' | 'scanner' | 'reader';
 
@@ -15,6 +17,49 @@ export default function App() {
   const [view, setView] = useState<AppView>('library');
   const [activeBookId, setActiveBookId] = useState<string>(SAMPLE_CLASSICS[0].id);
   const [readerChapterIndex, setReaderChapterIndex] = useState(0);
+  const [folderStatus, setFolderStatus] = useState('');
+
+  const scanAndImportPdfs = useCallback(async (chooseFolder: boolean) => {
+    if (!canAutoScanDevicePdfs()) {
+      setFolderStatus('Folder selection for PDF books and DaveFX voice is available in the Android app.');
+      return;
+    }
+    setFolderStatus(chooseFolder ? 'Choose the folder containing your PDFs and DaveFX voice archive…' : 'Checking the selected books and voice folder…');
+    try {
+      const result = chooseFolder ? await PdfLibrary.selectFolder() : await PdfLibrary.scan();
+      const stored = await getAllBooks();
+      const known = new Set(stored.map((book) => `${book.fileName.toLowerCase()}::${book.fileSizeBytes}`));
+      const newBooks: Book[] = [];
+      for (const item of result.files) {
+        const key = `${item.name.toLowerCase()}::${item.size}`;
+        if (known.has(key)) continue;
+        try {
+          const data = await PdfLibrary.readPdf({ uri: item.uri });
+          const file = fileFromBase64(data.base64, item.name, item.lastModified || Date.now());
+          const folder = item.relativePath.includes('/')
+            ? item.relativePath.slice(0, item.relativePath.lastIndexOf('/'))
+            : result.rootName;
+          const book = await parseEbookFile(file, folder);
+          newBooks.push(book);
+          known.add(key);
+        } catch (error) {
+          console.warn(`Could not import PDF ${item.name}:`, error);
+        }
+      }
+      if (newBooks.length > 0) {
+        await saveBooks(newBooks);
+        setBooks((current) => [...newBooks, ...current.filter((book) =>
+          !newBooks.some((added) => added.id === book.id)
+        )]);
+      }
+      setFolderStatus(`${result.rootName}: ${result.files.length} PDF file(s) found; ${newBooks.length} new book(s) imported. DaveFX looks for its voice archive in this folder.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Folder selection or scanning failed.';
+      setFolderStatus(message);
+      console.warn('Folio folder scan failed:', error);
+    }
+  }, []);
+
 
   useEffect(() => {
     let alive = true;
@@ -54,6 +99,10 @@ export default function App() {
     })();
     return () => { alive = false; };
   }, []);
+
+  useEffect(() => {
+    void scanAndImportPdfs(false);
+  }, [scanAndImportPdfs]);
 
   useEffect(() => {
     document.documentElement.classList.add('dark');
@@ -224,6 +273,8 @@ export default function App() {
           onOpenBook={openBook}
           onDeleteBook={handleDeleteBook}
           onGoScanner={() => setView('scanner')}
+          onSelectFolder={() => { void scanAndImportPdfs(true); }}
+          folderStatus={folderStatus}
         />
       )}
 

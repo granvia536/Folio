@@ -48,6 +48,111 @@ public class PiperTtsPlugin extends Plugin {
     private volatile PluginCall activeCall;
 
     @PluginMethod
+    public void testVoice(PluginCall call) {
+        final int request = requestVersion.incrementAndGet();
+        worker.execute(() -> {
+            String stage = "Starting DaveFX voice file diagnostic";
+            try {
+                recordTtsStage("Voice tester: checking archive, extracted files and native engine");
+                OfflineTts engine = ensureEngine();
+                stage = "Native engine initialised; generating Spanish diagnostic sentence";
+                recordTtsStage("Voice tester: generating test sentence with the DaveFX model");
+                GenerationConfig generation = new GenerationConfig();
+                generation.setSid(0);
+                generation.setSpeed(1.0f);
+                generation.setSilenceScale(0.2f);
+                GeneratedAudio audio = engine.generateWithConfig("Hola, ¿cómo estás? Esta es una prueba de voz de Folio.", generation);
+                if (audio == null || audio.getSamples() == null || audio.getSamples().length == 0) {
+                    throw new IOException("The DaveFX model loaded but produced no audio samples.");
+                }
+                stage = "Speech generated; saving WAV test file";
+                recordTtsStage("Voice tester: speech generated; samples: " + audio.getSamples().length +
+                        "; sample rate: " + audio.getSampleRate() + "; saving WAV to Downloads");
+                String audioName = saveVoiceTestWav(audio);
+                String details = "Voice archive: " + VOICE_ARCHIVE + "\n" +
+                        "Archive located in the previously selected PDF folder.\n" +
+                        "Extracted model: " + findFile(new File(getContext().getFilesDir(), "folio-piper-davefx"), ".onnx") + "\n" +
+                        "Generated samples: " + audio.getSamples().length + "\n" +
+                        "Sample rate: " + audio.getSampleRate() + " Hz\n" +
+                        "WAV test file: Downloads/" + audioName + "\n" +
+                        "Result: archive extraction/cache validation, native engine initialisation and actual speech generation all passed.\n";
+                FolioCrashReporter.writeReport(getContext(), "PIPER VOICE FILE TEST PASSED", null, details);
+                JSObject result = new JSObject();
+                result.put("success", true);
+                result.put("message", "Voice test passed. The DaveFX model generated Spanish speech.");
+                result.put("audioFile", "Downloads/" + audioName);
+                call.resolve(result);
+            } catch (OutOfMemoryError error) {
+                FolioCrashReporter.writeReport(getContext(), "PIPER VOICE FILE TEST FAILED", error,
+                        "Diagnostic stage: " + stage + "\nVoice archive: " + VOICE_ARCHIVE + "\n");
+                call.reject("Voice test ran out of memory while " + stage.toLowerCase() + ".");
+            } catch (Exception error) {
+                FolioCrashReporter.writeReport(getContext(), "PIPER VOICE FILE TEST FAILED", error,
+                        "Diagnostic stage: " + stage + "\nVoice archive: " + VOICE_ARCHIVE + "\n");
+                call.reject(error.getMessage() == null ? "DaveFX voice diagnostic failed." : error.getMessage());
+            }
+        });
+    }
+
+    private String saveVoiceTestWav(GeneratedAudio audio) throws IOException {
+        float[] samples = audio.getSamples();
+        int sampleRate = audio.getSampleRate();
+        if (sampleRate <= 0) throw new IOException("Piper returned an invalid audio sample rate.");
+        String fileName = "Folio-DaveFX-Voice-Test.wav";
+        android.content.ContentValues values = new android.content.ContentValues();
+        values.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, fileName);
+        values.put(android.provider.MediaStore.Downloads.MIME_TYPE, "audio/wav");
+        values.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Folio Debug Reports/");
+        values.put(android.provider.MediaStore.Downloads.IS_PENDING, 1);
+        android.net.Uri uri = getContext().getContentResolver().insert(
+                android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        if (uri == null) throw new IOException("Android could not create the WAV test file in Downloads.");
+        try (java.io.OutputStream output = getContext().getContentResolver().openOutputStream(uri, "w");
+             java.io.DataOutputStream data = output == null ? null : new java.io.DataOutputStream(output)) {
+            if (data == null) throw new IOException("Android could not open the WAV test file.");
+            int dataBytes = samples.length * 2;
+            data.writeBytes("RIFF");
+            writeLittleEndianInt(data, 36 + dataBytes);
+            data.writeBytes("WAVE");
+            data.writeBytes("fmt ");
+            writeLittleEndianInt(data, 16);
+            writeLittleEndianShort(data, 1);
+            writeLittleEndianShort(data, 1);
+            writeLittleEndianInt(data, sampleRate);
+            writeLittleEndianInt(data, sampleRate * 2);
+            writeLittleEndianShort(data, 2);
+            writeLittleEndianShort(data, 16);
+            data.writeBytes("data");
+            writeLittleEndianInt(data, dataBytes);
+            for (float sample : samples) {
+                float clamped = Math.max(-1.0f, Math.min(1.0f, sample));
+                writeLittleEndianShort(data, Math.round(clamped * 32767.0f));
+            }
+            data.flush();
+        } catch (Exception error) {
+            getContext().getContentResolver().delete(uri, null, null);
+            if (error instanceof IOException) throw (IOException) error;
+            throw new IOException("Could not write the DaveFX WAV test file.", error);
+        }
+        android.content.ContentValues ready = new android.content.ContentValues();
+        ready.put(android.provider.MediaStore.Downloads.IS_PENDING, 0);
+        getContext().getContentResolver().update(uri, ready, null, null);
+        return fileName;
+    }
+
+    private static void writeLittleEndianInt(java.io.DataOutputStream out, int value) throws IOException {
+        out.writeByte(value & 0xff);
+        out.writeByte((value >>> 8) & 0xff);
+        out.writeByte((value >>> 16) & 0xff);
+        out.writeByte((value >>> 24) & 0xff);
+    }
+
+    private static void writeLittleEndianShort(java.io.DataOutputStream out, int value) throws IOException {
+        out.writeByte(value & 0xff);
+        out.writeByte((value >>> 8) & 0xff);
+    }
+
+    @PluginMethod
     public void speak(PluginCall call) {
         String text = call.getString("text");
         if (text == null || text.trim().isEmpty()) {

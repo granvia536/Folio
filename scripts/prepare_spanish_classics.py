@@ -79,8 +79,9 @@ def build_around_world() -> dict:
     titles = [f"La vuelta al mundo en ochenta días/Capítulo {roman}" for roman in ROMANS]
     params = urllib.parse.urlencode({
         "action": "query",
-        "prop": "extracts",
-        "explaintext": "1",
+        "prop": "revisions",
+        "rvprop": "content",
+        "rvslots": "main",
         "titles": "|".join(titles),
         "format": "json",
         "formatversion": "2"
@@ -88,11 +89,14 @@ def build_around_world() -> dict:
     payload = json.loads(fetch(f"{WIKISOURCE_API}?{params}").decode("utf-8"))
     if "error" in payload:
         raise RuntimeError(f"Wikisource export failed: {payload['error']}")
-    pages = {
-        page.get("title", ""): page.get("extract", "")
-        for page in payload.get("query", {}).get("pages", [])
-        if not page.get("missing")
-    }
+    pages = {}
+    for page in payload.get("query", {}).get("pages", []):
+        if page.get("missing"):
+            continue
+        revisions = page.get("revisions", [])
+        slots = revisions[0].get("slots", {}) if revisions else {}
+        main_slot = slots.get("main", {})
+        pages[page.get("title", "")] = main_slot.get("content", main_slot.get("*", ""))
 
     chapters = []
     for chapter_index, roman in enumerate(ROMANS):
@@ -104,6 +108,22 @@ def build_around_world() -> dict:
                         if key.casefold().endswith(f"/capítulo {roman}".casefold())), "")
         if not raw:
             raise RuntimeError(f"Wikisource did not return chapter {roman}; API returned page titles: {list(pages.keys())[:40]}")
+        # Strip the limited wiki markup used by the transcribed chapter pages.
+        raw = re.sub(r"<!--.*?-->", "", raw, flags=re.DOTALL)
+        raw = re.sub(r"<ref[^>]*>.*?</ref>", "", raw, flags=re.DOTALL | re.IGNORECASE)
+        raw = re.sub(r"<ref[^>]*/>", "", raw, flags=re.IGNORECASE)
+        raw = re.sub(r"<br\s*/?>", "\\n", raw, flags=re.IGNORECASE)
+        for _ in range(8):
+            cleaned = re.sub(r"\{\{[^{}]*\}\}", "", raw, flags=re.DOTALL)
+            if cleaned == raw:
+                break
+            raw = cleaned
+        raw = re.sub(r"\[\[([^\]|]+)\|([^\]]+)\]\]", r"\2", raw)
+        raw = re.sub(r"\[\[([^\]]+)\]\]", r"\1", raw)
+        raw = re.sub(r"\[\[File:[^\]]+\]\]", "", raw, flags=re.IGNORECASE)
+        raw = re.sub(r"'{2,5}", "", raw)
+        raw = re.sub(r"^\s*=+.*?=+\s*$", "", raw, flags=re.MULTILINE)
+        raw = html.unescape(raw)
         lines = [line.strip() for line in raw.replace("\r", "").split("\n")]
         lines = [line for line in lines if line and not re.fullmatch(r"\d{1,3}", line)]
         # The first lines contain the work/chapter heading and the printed

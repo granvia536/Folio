@@ -13,26 +13,7 @@ export interface SpeechProgress {
   elapsedMs: number;
 }
 
-export interface VoiceTestProgress {
-  step: number;
-  totalSteps: number;
-  title: string;
-  detail: string;
-  elapsedMs: number;
-  entryNumber: number;
-  entryBytes: number;
-  expectedBytes: number;
-  totalBytes: number;
-  appMemoryMb: number;
-  heapLimitMb: number;
-  availableMemoryMb: number;
-}
-
 interface NativePiperTtsPlugin {
-  addListener(
-    eventName: 'voiceTestProgress',
-    listenerFunc: (progress: VoiceTestProgress) => void
-  ): Promise<PluginListenerHandle>;
   addListener(
     eventName: 'speechProgress',
     listenerFunc: (progress: SpeechProgress) => void
@@ -40,7 +21,6 @@ interface NativePiperTtsPlugin {
   speak(options: { text: string; speed: number }): Promise<{ finished?: boolean; stopped?: boolean }>;
   prepare(): Promise<{ ready?: boolean }>;
   stop(): Promise<void>;
-  testVoice(): Promise<{ success?: boolean; message?: string; audioFile?: string }>;
 }
 
 const PiperTts = registerPlugin<NativePiperTtsPlugin>('PiperTts');
@@ -195,19 +175,6 @@ export function useTTS({ units, speed, onUnitChange }: UseTTSOptions) {
     }
   }, []);
 
-  const testVoice = useCallback(async (onProgress: (progress: VoiceTestProgress) => void) => {
-    if (!Capacitor.isNativePlatform()) {
-      throw new Error('The DaveFX voice tester is available in the Android app.');
-    }
-    if (status !== 'idle') stop();
-    const listener = await PiperTts.addListener('voiceTestProgress', onProgress);
-    try {
-      return await PiperTts.testVoice();
-    } finally {
-      await listener.remove();
-    }
-  }, [status, stop]);
-
   const togglePlayPause = useCallback((defaultStartIndex = 0) => {
     if (status === 'idle') {
       playFromIndex(defaultStartIndex);
@@ -227,7 +194,6 @@ export function useTTS({ units, speed, onUnitChange }: UseTTSOptions) {
     clearError: () => setError(null),
     playFromIndex,
     togglePlayPause,
-    testVoice,
     prepare,
     speechProgress,
     stop,

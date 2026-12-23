@@ -283,11 +283,12 @@ public class PiperTtsPlugin extends Plugin {
                 OfflineTts engine = ensureEngine();
                 if (request != requestVersion.get()) return;
 
-                // Generate the first short piece, then keep one following piece
-                // generating while Android plays the current piece.
-                java.util.List<String> chunks = splitSpeechText(text, 120);
+                // Keep every sentence intact. Generate the next complete sentence
+                // while Android plays the current one, avoiding artificial pauses
+                // in the middle of a sentence without building one huge paragraph waveform.
+                java.util.List<String> chunks = splitSpeechText(text);
                 if (chunks.isEmpty()) throw new IOException("There is no readable text in this paragraph.");
-                recordTtsStage("Piper prepared " + chunks.size() + " short speech chunks; paragraph characters: " + text.length());
+                recordTtsStage("Piper prepared " + chunks.size() + " complete sentence chunks; paragraph characters: " + text.length());
                 Future<GeneratedAudio> pendingAudio = speechGenerator.submit(() -> generateSpeech(engine, chunks.get(0), 1, chunks.size()));
                 for (int i = 0; i < chunks.size() && request == requestVersion.get(); i++) {
                     GeneratedAudio audio = pendingAudio.get();
@@ -306,7 +307,7 @@ public class PiperTtsPlugin extends Plugin {
                     result.put("finished", true);
                     FolioCrashReporter.finishTtsAttempt(getContext(),
                             "Speech playback completed successfully. Generated and played " + chunks.size() +
-                            " short chunks instead of one full-paragraph waveform.", null);
+                            " complete sentence chunks instead of splitting sentences into short fragments.", null);
                     call.resolve(result);
                 } else {
                     FolioCrashReporter.finishTtsAttempt(getContext(), "Speech stopped before all chunks were played.", null);
@@ -416,51 +417,25 @@ public class PiperTtsPlugin extends Plugin {
         return track;
     }
 
-    private static java.util.List<String> splitSpeechText(String input, int maxChars) {
+    private static java.util.List<String> splitSpeechText(String input) {
         java.util.ArrayList<String> result = new java.util.ArrayList<>();
         if (input == null) return result;
         String cleaned = input.replaceAll("\\s+", " ").trim();
         if (cleaned.isEmpty()) return result;
 
-        // Prefer natural sentence boundaries; keep punctuation with its sentence.
-        String[] sentences = cleaned.split("(?<=[.!?…])\\s+");
-        StringBuilder current = new StringBuilder();
-        for (String sentence : sentences) {
-            String part = sentence.trim();
-            if (part.isEmpty()) continue;
-            if (part.length() <= maxChars) {
-                if (current.length() == 0) {
-                    current.append(part);
-                } else if (current.length() + 1 + part.length() <= maxChars) {
-                    current.append(' ').append(part);
-                } else {
-                    result.add(current.toString());
-                    current.setLength(0);
-                    current.append(part);
-                }
-                continue;
-            }
-
-            if (current.length() > 0) {
-                result.add(current.toString());
-                current.setLength(0);
-            }
-            // A very long sentence is split at word boundaries, never mid-word.
-            StringBuilder piece = new StringBuilder();
-            for (String word : part.split(" ")) {
-                if (piece.length() == 0) {
-                    piece.append(word);
-                } else if (piece.length() + 1 + word.length() <= maxChars) {
-                    piece.append(' ').append(word);
-                } else {
-                    result.add(piece.toString());
-                    piece.setLength(0);
-                    piece.append(word);
-                }
-            }
-            if (piece.length() > 0) result.add(piece.toString());
+        // Each generated audio unit is one complete sentence. Do not impose a
+        // character limit: splitting a long sentence creates unnatural pauses.
+        java.text.BreakIterator sentenceIterator =
+                java.text.BreakIterator.getSentenceInstance(java.util.Locale.forLanguageTag("es-ES"));
+        sentenceIterator.setText(cleaned);
+        int start = sentenceIterator.first();
+        for (int end = sentenceIterator.next(); end != java.text.BreakIterator.DONE;
+                start = end, end = sentenceIterator.next()) {
+            String sentence = cleaned.substring(start, end).trim();
+            if (!sentence.isEmpty()) result.add(sentence);
         }
-        if (current.length() > 0) result.add(current.toString());
+        // Defensive fallback for any trailing text not returned by the iterator.
+        if (result.isEmpty()) result.add(cleaned);
         return result;
     }
 

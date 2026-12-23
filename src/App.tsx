@@ -533,6 +533,7 @@ export default function App() {
           onRevealControls={() => setSettingsOpen(true)}
           ttsActive={tts.status !== 'idle'}
           ttsLoading={tts.status === 'loading'}
+          ttsProgress={tts.speechProgress?.stage ?? ''}
           onToggleTts={() => tts.togglePlayPause(visibleStartUnitIndex)}
         />
       )}

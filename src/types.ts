@@ -72,7 +72,7 @@ export interface ReadingSettings {
   invertPlatesInDark: boolean;
   ttsEngine: TTSEngine;
   ttsVoice: string; // Gemini voice name or device voice URI
-  ttsRate: number; // 0.75 - 1.75
+  ttsRate: number; // Piper speed: 0.7 (slower) - 1.3 (faster)
   autoTurnPage: boolean;
 }
 

@@ -46,18 +46,25 @@ public class PiperTtsPlugin extends Plugin {
     private volatile OfflineTts tts;
     private volatile AudioTrack activeTrack;
     private volatile PluginCall activeCall;
+    private volatile boolean voiceTestActive;
+    private volatile long voiceTestStartedAt;
 
     @PluginMethod
     public void testVoice(PluginCall call) {
         final int request = requestVersion.incrementAndGet();
+        voiceTestActive = true;
+        voiceTestStartedAt = android.os.SystemClock.elapsedRealtime();
         worker.execute(() -> {
             String stage = "Starting DaveFX voice file diagnostic";
             try {
+                publishVoiceTestProgress(1, "Checking the voice archive", "Finding the exact DaveFX .tar.bz2 file in the folder you selected for your books.", -1, 0, 0, 0);
                 recordTtsStage("Voice tester: verifying the compressed DaveFX archive");
                 String archiveCheck = verifyVoiceArchive();
                 recordTtsStage("Voice tester: archive passed; checking extracted files and native engine");
+                publishVoiceTestProgress(2, "Checking and preparing voice files", "The archive passed its decompression check. Folio is checking the private voice cache and will extract the model and language support files if needed.", -1, 0, 0, 0);
                 OfflineTts engine = ensureEngine();
                 stage = "Native engine initialised; generating Spanish diagnostic sentence";
+                publishVoiceTestProgress(5, "Generating Spanish speech", "The native Piper engine is converting a short Spanish test sentence into audio samples. This stage uses the ONNX model on the phone.", -1, 0, 0, 0);
                 recordTtsStage("Voice tester: generating test sentence with the DaveFX model");
                 GenerationConfig generation = new GenerationConfig();
                 generation.setSid(0);
@@ -70,6 +77,7 @@ public class PiperTtsPlugin extends Plugin {
                 stage = "Speech generated; saving WAV test file";
                 recordTtsStage("Voice tester: speech generated; samples: " + audio.getSamples().length +
                         "; sample rate: " + audio.getSampleRate() + "; saving WAV to Downloads");
+                publishVoiceTestProgress(6, "Saving the audio file", "Speech was generated. Folio is converting the samples into a standard WAV file in Downloads/Folio Debug Reports/.", -1, 0, 0, 0);
                 String audioName = saveVoiceTestWav(audio);
                 String details = "Voice archive: " + VOICE_ARCHIVE + "\n" +
                         "Archive verification: " + archiveCheck + "\n" +
@@ -84,15 +92,20 @@ public class PiperTtsPlugin extends Plugin {
                 result.put("success", true);
                 result.put("message", "Voice test passed. The DaveFX model generated Spanish speech.");
                 result.put("audioFile", "Downloads/" + audioName);
+                publishVoiceTestProgress(7, "Test completed", "The archive, extracted files, native engine and generated Spanish audio all passed. The WAV test file has been saved.", -1, 0, 0, 0);
                 call.resolve(result);
             } catch (OutOfMemoryError error) {
+                publishVoiceTestProgress(8, "Test stopped: out of memory", "Android reported that Folio ran out of memory while " + stage.toLowerCase() + ". The diagnostic report will contain the failure details.", -1, 0, 0, 0);
                 FolioCrashReporter.writeReport(getContext(), "PIPER VOICE FILE TEST FAILED", error,
                         "Diagnostic stage: " + stage + "\nVoice archive: " + VOICE_ARCHIVE + "\n");
                 call.reject("Voice test ran out of memory while " + stage.toLowerCase() + ".");
             } catch (Exception error) {
+                publishVoiceTestProgress(8, "Test failed", error.getMessage() == null ? "The diagnostic failed. Open the latest Folio debug report for details." : error.getMessage(), -1, 0, 0, 0);
                 FolioCrashReporter.writeReport(getContext(), "PIPER VOICE FILE TEST FAILED", error,
                         "Diagnostic stage: " + stage + "\nVoice archive: " + VOICE_ARCHIVE + "\n");
                 call.reject(error.getMessage() == null ? "DaveFX voice diagnostic failed." : error.getMessage());
+            } finally {
+                voiceTestActive = false;
             }
         });
     }
@@ -122,9 +135,18 @@ public class PiperTtsPlugin extends Plugin {
                     String name = entry.getName() == null ? "" : entry.getName().replace('\\', '/');
                     long entryBytes = 0;
                     int count;
+                    long lastProgressAt = android.os.SystemClock.elapsedRealtime();
+                    long lastProgressBytes = 0;
                     while ((count = tar.read(buffer)) != -1) {
                         entryBytes += count;
                         totalBytes += count;
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        if (voiceTestActive && (entryBytes - lastProgressBytes >= 1024L * 1024L || now - lastProgressAt >= 500)) {
+                            publishVoiceTestProgress(2, "Checking the compressed archive", "Decompressing and checking archive contents: " + name,
+                                    entries, entryBytes, entry.getSize(), totalBytes);
+                            lastProgressAt = now;
+                            lastProgressBytes = entryBytes;
+                        }
                         if (totalBytes > 1024L * 1024L * 1024L) {
                             throw new IOException("The DaveFX archive expands beyond Folio's 1 GB safety limit.");
                         }
@@ -535,6 +557,47 @@ public class PiperTtsPlugin extends Plugin {
         FolioCrashReporter.setTtsStage(getContext(),
                 stage + " | App memory used: " + usedMb + " MB; app heap limit: " + maxMb +
                 " MB; system memory available: " + freeSystemMb + " MB");
+        if (voiceTestActive) {
+            int step = 2;
+            String title = "Preparing the voice files";
+            String lower = stage.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("native") || lower.contains("piper vits model configuration")) { step = 4; title = "Loading the native Piper engine"; }
+            else if (lower.contains("generating test sentence") || lower.contains("speech audio")) { step = 5; title = "Generating Spanish speech"; }
+            else if (lower.contains("saving wav") || lower.contains("saving wav")) { step = 6; title = "Saving the audio file"; }
+            else if (lower.contains("validat") || lower.contains("integrity") || lower.contains("cache")) { step = 3; title = "Validating extracted files"; }
+            publishVoiceTestProgress(step, title, stage + " | App memory: " + usedMb + "/" + maxMb + " MB; available phone memory: " + freeSystemMb + " MB", -1, 0, 0, 0);
+        }
+    }
+
+    private void publishVoiceTestProgress(int step, String title, String detail,
+            int entryNumber, long entryBytes, long expectedBytes, long totalBytes) {
+        if (!voiceTestActive) return;
+        Runtime runtime = Runtime.getRuntime();
+        long usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L);
+        long maxMb = runtime.maxMemory() / (1024L * 1024L);
+        long availableMb = 0;
+        try {
+            android.app.ActivityManager manager = (android.app.ActivityManager) getContext().getSystemService(android.content.Context.ACTIVITY_SERVICE);
+            if (manager != null) {
+                android.app.ActivityManager.MemoryInfo info = new android.app.ActivityManager.MemoryInfo();
+                manager.getMemoryInfo(info);
+                availableMb = info.availMem / (1024L * 1024L);
+            }
+        } catch (Exception ignored) {}
+        JSObject event = new JSObject();
+        event.put("step", step);
+        event.put("totalSteps", 7);
+        event.put("title", title);
+        event.put("detail", detail == null ? "" : detail);
+        event.put("elapsedMs", Math.max(0, android.os.SystemClock.elapsedRealtime() - voiceTestStartedAt));
+        event.put("entryNumber", entryNumber);
+        event.put("entryBytes", entryBytes);
+        event.put("expectedBytes", expectedBytes);
+        event.put("totalBytes", totalBytes);
+        event.put("appMemoryMb", usedMb);
+        event.put("heapLimitMb", maxMb);
+        event.put("availableMemoryMb", availableMb);
+        notifyListeners("voiceTestProgress", event);
     }
 
     private Uri findVoiceArchive(Uri treeUri, String parentId, int depth) throws Exception {
@@ -605,11 +668,20 @@ public class PiperTtsPlugin extends Plugin {
                 recordTtsStage("Writing archive entry " + entryNumber + ": " + name +
                         "; expected size: " + entry.getSize() + " bytes");
                 long entryBytes = 0;
+                long lastProgressAt = android.os.SystemClock.elapsedRealtime();
+                long lastProgressBytes = 0;
                 try (FileOutputStream out = new FileOutputStream(output)) {
                     int count;
                     while ((count = tar.read(buffer)) != -1) {
                         totalBytes += count;
                         entryBytes += count;
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        if (voiceTestActive && (entryBytes - lastProgressBytes >= 1024L * 1024L || now - lastProgressAt >= 500)) {
+                            publishVoiceTestProgress(2, "Extracting the voice model", "Writing " + name + " to Folio's private app storage.",
+                                    entryNumber, entryBytes, entry.getSize(), totalBytes);
+                            lastProgressAt = now;
+                            lastProgressBytes = entryBytes;
+                        }
                         if (totalBytes > 1024L * 1024L * 1024L) {
                             throw new IOException("The DaveFX voice archive is unexpectedly large.");
                         }

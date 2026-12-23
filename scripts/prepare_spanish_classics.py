@@ -47,7 +47,7 @@ def fetch_verne():
                  "XXXV", "XXXVI", "XXXVII"][number - 1]
         slug = quote(f"La_vuelta_al_mundo_en_ochenta_días/Capítulo_{roman}", safe="/")
         url = "https://es.wikisource.org/wiki/" + slug
-        response = SESSION.get(url, timeout=40)
+        response = SESSION.get(url, params={"action": "render"}, timeout=40)
         response.raise_for_status()
         soup = BeautifulSoup(response.text, "html.parser")
         content = soup.select_one(".mw-parser-output")
@@ -58,7 +58,12 @@ def fetch_verne():
         # The old scan sometimes has a short illustration caption before the chapter heading.
         paragraphs = clean_paragraphs(content.select("p"))
         if not paragraphs:
-            raise RuntimeError(f"Wikisource chapter {roman}: no readable paragraphs")
+            # Some Wikisource render variants use block divs rather than p tags.
+            rendered = content.get_text("\\n", strip=True)
+            paragraphs = [re.sub(r"\\s+", " ", line).strip() for line in rendered.splitlines() if line.strip()]
+        if not paragraphs:
+            preview = content.get_text(" ", strip=True)[:500]
+            raise RuntimeError(f"Wikisource chapter {roman}: no readable paragraphs; title={soup.title}; preview={preview}")
         title = f"Capítulo {roman}"
         headings = [h.get_text(" ", strip=True) for h in content.select("h2, h3, h4, h5")]
         for heading in headings:

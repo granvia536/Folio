@@ -120,6 +120,10 @@ export default function App() {
         setActiveBookId(library[0].id);
       }
 
+      // Start the saved-folder scan immediately. Its voiceFolderReady event
+      // starts DaveFX preparation before the potentially slower cover repairs.
+      const scanPromise = alive && canAutoScanDevicePdfs() ? PdfLibrary.scan() : null;
+
       // Retry records created by the previous cover-search version exactly once.
       const needsCoverRepair = library.filter(
         (book) => book.sourceType === 'imported' && !book.coverUrl && (book.coverLookupVersion ?? 0) < 2
@@ -133,11 +137,11 @@ export default function App() {
         if (alive) setBooks([...library]);
       }
 
-      if (!alive || !canAutoScanDevicePdfs()) return;
+      if (!alive || !scanPromise) return;
       try {
         // First run asks for one folder. Android remembers that permission for
         // later launches, so subsequent scans happen automatically.
-        const scan = await PdfLibrary.scan();
+        const scan = await scanPromise;
         for (const item of scan.files ?? []) {
           if (!alive) return;
           const folderPath = item.relativePath.includes('/')

@@ -106,6 +106,10 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
       });
       const playback = PiperTts.speak({ text: unit.text });
       await playback;
+      if (progressListener) {
+        await progressListener.remove();
+        progressListener = null;
+      }
       if (session !== sessionRef.current) return;
       await speakAtIndex(index + 1, session);
     } catch (err) {

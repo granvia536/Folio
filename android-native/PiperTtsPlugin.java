@@ -51,21 +51,28 @@ public class PiperTtsPlugin extends Plugin {
     private volatile boolean voiceTestActive;
     private volatile long voiceTestStartedAt;
     private volatile long speechStartedAt;
+    private volatile long preparationStartedAt;
 
     @PluginMethod
     public void prepare(PluginCall call) {
+        preparationStartedAt = android.os.SystemClock.elapsedRealtime();
+        publishSpeechProgress("Starting automatic DaveFX voice preparation", false);
         worker.execute(() -> {
             try {
                 recordTtsStage("Preparing DaveFX voice engine in the background");
                 ensureEngine();
+                publishSpeechProgress("DaveFX voice ready", false);
                 JSObject result = new JSObject();
                 result.put("ready", true);
                 call.resolve(result);
             } catch (OutOfMemoryError error) {
+                publishSpeechProgress("Voice preparation failed: Android ran out of memory", false);
                 FolioCrashReporter.writeReport(getContext(), "PIPER PREPARATION FAILED", error,
                         "Folio could not prepare the DaveFX voice engine.\\n");
                 call.reject("Folio could not prepare the DaveFX voice engine because Android ran out of memory.");
             } catch (Exception error) {
+                publishSpeechProgress("Voice preparation failed: " +
+                        (error.getMessage() == null ? "unknown error" : error.getMessage()), false);
                 FolioCrashReporter.writeReport(getContext(), "PIPER PREPARATION FAILED", error,
                         "Folio could not prepare the DaveFX voice engine.\\n");
                 call.reject(error.getMessage() == null ? "Could not prepare the DaveFX voice engine." : error.getMessage());
@@ -590,11 +597,12 @@ public class PiperTtsPlugin extends Plugin {
     }
 
     private void publishSpeechProgress(String stage, boolean playing) {
-        if (activeCall == null) return;
+        if (activeCall == null && preparationStartedAt <= 0) return;
+        long startedAt = activeCall != null ? speechStartedAt : preparationStartedAt;
         JSObject event = new JSObject();
         event.put("stage", stage == null ? "Preparing speech" : stage);
         event.put("playing", playing);
-        event.put("elapsedMs", Math.max(0, android.os.SystemClock.elapsedRealtime() - speechStartedAt));
+        event.put("elapsedMs", Math.max(0, android.os.SystemClock.elapsedRealtime() - startedAt));
         notifyListeners("speechProgress", event);
     }
 

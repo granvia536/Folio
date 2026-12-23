@@ -194,8 +194,13 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
   const [translationError, setTranslationError] = useState<string | null>(null);
   const [speechWaitSeconds, setSpeechWaitSeconds] = useState(0);
 
+  const preparationRunning = Boolean(
+    ttsProgress &&
+    !/ready|failed|waiting for|permission/i.test(ttsProgress)
+  );
+
   useEffect(() => {
-    if (!ttsLoading) {
+    if (!ttsLoading && !preparationRunning) {
       setSpeechWaitSeconds(0);
       return;
     }
@@ -204,7 +209,7 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
     update();
     const timer = window.setInterval(update, 250);
     return () => window.clearInterval(timer);
-  }, [ttsLoading]);
+  }, [preparationRunning, ttsLoading, ttsProgress]);
 
   const translateSelection = useCallback(async () => {
     if (!selectionAction?.text || translationLoading) return;
@@ -492,20 +497,30 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
       >
         {ttsLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : ttsActive ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
       </button>
-      {ttsActive && (
-        <section
-          aria-live="polite"
-          className="fixed left-3 top-[calc(max(12px,env(safe-area-inset-top))+3.25rem)] z-[120] max-w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-[#D6CEBE] bg-[#FBF9F4]/95 px-3 py-2 text-[#1C1917] shadow-xl backdrop-blur-md dark:border-[#343B48] dark:bg-[#171C25]/95 dark:text-[#E6E2D8]"
-        >
-          <div className="flex items-center gap-2">
-            {ttsLoading ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <Volume2 className="h-3.5 w-3.5 shrink-0" />}
-            <span className="text-xs font-semibold">{ttsLoading ? `Starting speech · ${String(Math.floor(speechWaitSeconds / 60)).padStart(2, '0')}:${String(speechWaitSeconds % 60).padStart(2, '0')}` : 'Reading aloud'}</span>
-          </div>
-          {ttsLoading && (
-            <p className="mt-1 max-w-full truncate text-[11px] text-[#6F685E] dark:text-[#A9B2C1]">{ttsProgress || 'Preparing DaveFX voice engine…'}</p>
-          )}
-        </section>
-      )}
+      <section
+        aria-live="polite"
+        className="fixed left-3 top-[calc(max(12px,env(safe-area-inset-top))+3.25rem)] z-[120] max-w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-[#D6CEBE] bg-[#FBF9F4]/95 px-3 py-2 text-[#1C1917] shadow-xl backdrop-blur-md dark:border-[#343B48] dark:bg-[#171C25]/95 dark:text-[#E6E2D8]"
+      >
+        <div className="flex items-center gap-2">
+          {ttsLoading || preparationRunning
+            ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+            : <Volume2 className="h-3.5 w-3.5 shrink-0" />}
+          <span className="text-xs font-semibold">
+            {ttsActive
+              ? ttsLoading
+                ? `Starting speech · ${String(Math.floor(speechWaitSeconds / 60)).padStart(2, '0')}:${String(speechWaitSeconds % 60).padStart(2, '0')}`
+                : 'Reading aloud'
+              : preparationRunning
+                ? `Preparing DaveFX · ${String(Math.floor(speechWaitSeconds / 60)).padStart(2, '0')}:${String(speechWaitSeconds % 60).padStart(2, '0')}`
+                : /ready/i.test(ttsProgress)
+                  ? 'DaveFX voice ready'
+                  : 'Waiting for automatic voice preparation'}
+          </span>
+        </div>
+        <p className="mt-1 max-w-full truncate text-[11px] text-[#6F685E] dark:text-[#A9B2C1]">
+          {ttsProgress || 'Folio will prepare the voice automatically when the reader opens.'}
+        </p>
+      </section>
       {selectionAction && (
         <button
           type="button"

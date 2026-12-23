@@ -25,6 +25,10 @@ jobs:
           java-version: '21'
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Prepare complete Spanish classic editions
+        run: |
+          python3 -m pip install --quiet requests beautifulsoup4
+          python3 scripts/prepare_spanish_classics.py
       - name: Type-check Folio
         run: npm run lint
       - name: Build original Folio reader

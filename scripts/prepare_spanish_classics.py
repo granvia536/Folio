@@ -103,7 +103,7 @@ def build_around_world() -> dict:
             raw = next((value for key, value in pages.items()
                         if key.casefold().endswith(f"/capítulo {roman}".casefold())), "")
         if not raw:
-            raise RuntimeError(f"Wikisource did not return chapter {roman}")
+            raise RuntimeError(f"Wikisource did not return chapter {roman}; API returned page titles: {list(pages.keys())[:40]}")
         lines = [line.strip() for line in raw.replace("\r", "").split("\n")]
         lines = [line for line in lines if line and not re.fullmatch(r"\d{1,3}", line)]
         # The first lines contain the work/chapter heading and the printed

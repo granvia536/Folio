@@ -76,6 +76,16 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
     if (Capacitor.isNativePlatform()) void PiperTts.stop().catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    const onVoicePreparation = (event: Event) => {
+      const detail = (event as CustomEvent<{ stage?: string }>).detail;
+      if (!detail?.stage) return;
+      setSpeechProgress({ stage: detail.stage, playing: false, elapsedMs: 0 });
+    };
+    window.addEventListener('folioVoicePreparation', onVoicePreparation);
+    return () => window.removeEventListener('folioVoicePreparation', onVoicePreparation);
+  }, []);
+
   const speakAtIndex = useCallback(async (index: number, session: number) => {
     const list = unitsRef.current;
     if (session !== sessionRef.current) return;
@@ -141,7 +151,26 @@ export function useTTS({ units, onUnitChange }: UseTTSOptions) {
 
   const prepare = useCallback(async () => {
     if (!Capacitor.isNativePlatform()) return;
-    await PiperTts.prepare();
+    const startedAt = Date.now();
+    setSpeechProgress({ stage: 'Starting automatic DaveFX voice preparation', playing: false, elapsedMs: 0 });
+    try {
+      await PiperTts.prepare();
+      setSpeechProgress({
+        stage: 'DaveFX voice ready',
+        playing: false,
+        elapsedMs: Date.now() - startedAt,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Voice preparation could not start.';
+      setSpeechProgress({
+        stage: message.toLowerCase().includes('select your pdf folder')
+          ? 'Waiting for the PDF folder permission before preparing DaveFX'
+          : 'Voice preparation failed: ' + message,
+        playing: false,
+        elapsedMs: Date.now() - startedAt,
+      });
+      console.warn('Automatic DaveFX preparation did not complete:', err);
+    }
   }, []);
 
   const testVoice = useCallback(async (onProgress: (progress: VoiceTestProgress) => void) => {

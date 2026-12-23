@@ -425,7 +425,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
       </aside>
 
       {voiceTestOverlayOpen && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#0B0E13]/95 px-5 py-8 text-[#E6E2D8] backdrop-blur-md" role="dialog" aria-modal="true" aria-label="DaveFX voice test progress">
+        <div onClick={(event) => event.stopPropagation()} className="fixed inset-0 z-[90] flex items-center justify-center bg-[#0B0E13]/95 px-5 py-8 text-[#E6E2D8] backdrop-blur-md" role="dialog" aria-modal="true" aria-label="DaveFX voice test progress">
           <div className="w-full max-w-md">
             <div className="mb-6 flex items-center justify-between">
               <div>

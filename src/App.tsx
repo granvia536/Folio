@@ -554,6 +554,7 @@ export default function App() {
             onOpenIllustrations={() => setIllustrationsOpen(true)}
             onGoLibrary={() => leaveTo('library')}
             onGoScanner={() => leaveTo('scanner')}
+            onTestVoice={tts.testVoice}
           />
           <IllustrationsDrawer
             open={illustrationsOpen}

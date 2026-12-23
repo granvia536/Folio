@@ -16,6 +16,7 @@ export interface NativePdfFile {
 
 interface PdfLibraryPlugin {
   scan(): Promise<{ files: NativePdfFile[]; rootName: string }>;
+  selectFolder(): Promise<{ files: NativePdfFile[]; rootName: string }>;
   readPdf(options: { uri: string }): Promise<{ base64: string }>;
   addListener(
     eventName: 'voiceFolderReady',
@@ -47,6 +48,24 @@ export const PdfLibrary = {
     });
     try {
       return await NativePdfLibrary.scan();
+    } finally {
+      await listener.remove();
+    }
+  },
+  async selectFolder(): Promise<{ files: NativePdfFile[]; rootName: string }> {
+    const listener = await NativePdfLibrary.addListener('voiceFolderReady', () => {
+      window.dispatchEvent(new CustomEvent('folioVoicePreparation', {
+        detail: { stage: 'Starting DaveFX preparation from the selected folder' },
+      }));
+      void PiperPreparation.prepare().catch((error) => {
+        const message = error instanceof Error ? error.message : 'Voice preparation could not complete.';
+        window.dispatchEvent(new CustomEvent('folioVoicePreparation', {
+          detail: { stage: 'Voice preparation failed: ' + message },
+        }));
+      });
+    });
+    try {
+      return await NativePdfLibrary.selectFolder();
     } finally {
       await listener.remove();
     }

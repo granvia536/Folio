@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import type { Book, ChapterIllustration, ReadingSettings } from './types';
 import { SAMPLE_CLASSICS } from './data/sampleBooks';
 import { deleteBookById, getAllBooks, saveBook, saveBooks } from './utils/db';
-import { loadFullEnglishCallOfTheWild } from './utils/classics';
+import { loadFullEnglishCallOfTheWild, loadFullSpanishClassic } from './utils/classics';
 import { paginateBook } from './utils/pagination';
 import { lookupBookCover } from './utils/coverLookup';
 import { parseEbookFile } from './utils/ebookParser';
@@ -117,10 +117,34 @@ export default function App() {
       if (stored.length === 0) await saveBooks(SAMPLE_CLASSICS).catch(() => undefined);
       setBooks(library);
 
-      // Replace the short Call of the Wild demonstration extract with the
-      // complete original English edition. It is cached in the local library
-      // after the first successful download; the existing cover and book ID
-      // are retained. If offline, the sample remains available for now.
+      // Replace the two short English demonstration extracts with the full
+      // Spanish editions bundled into this APK. Their existing IDs and covers
+      // are retained, and the complete text is cached in the local library.
+      const spanishIds = ['classic-eighty-days', 'classic-alice-wonderland'];
+      void Promise.allSettled(spanishIds.map(async (id) => {
+        const original = library.find((book) => book.id === id);
+        if (!original) return null;
+        const updated = await loadFullSpanishClassic(original);
+        if (!updated || !alive) return null;
+        await saveBook(updated);
+        return updated;
+      })).then((results) => {
+        if (!alive) return;
+        const updates = results
+          .filter((result): result is PromiseFulfilledResult<Book | null> => result.status === 'fulfilled')
+          .map((result) => result.value)
+          .filter((book): book is Book => book !== null);
+        if (updates.length > 0) {
+          library = library.map((book) => updates.find((updated) => updated.id === book.id) ?? book);
+          setBooks([...library]);
+        }
+        results.filter((result) => result.status === 'rejected').forEach((result) => {
+          console.warn('A complete Spanish classic could not be installed:', result.reason);
+        });
+      });
+
+      // The Call of the Wild remains the complete original English edition,
+      // as requested separately. Its existing cover and book ID are retained.
       const callWild = library.find((book) => book.id === 'classic-call-wild');
       if (callWild && callWild.totalWords < 20000) {
         void loadFullEnglishCallOfTheWild(callWild).then(async (updated) => {

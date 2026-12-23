@@ -349,9 +349,10 @@ public class PiperTtsPlugin extends Plugin {
         generation.setSid(0);
         generation.setSpeed(1.0f);
         generation.setSilenceScale(0.2f);
-        FolioCrashReporter.setTtsStage(getContext(),
-                "Piper generating speech for short chunk " + chunkNumber + " of " + totalChunks +
-                        " (" + text.length() + " characters)");
+        String stage = "Generating speech audio for chunk " + chunkNumber + " of " + totalChunks +
+                " (" + text.length() + " characters)";
+        publishSpeechProgress(stage, false);
+        FolioCrashReporter.setTtsStage(getContext(), stage);
         GeneratedAudio audio = engine.generateWithConfig(text, generation);
         if (audio == null || audio.getSamples() == null || audio.getSamples().length == 0) {
             throw new IOException("Piper did not produce speech audio for a text chunk.");

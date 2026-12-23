@@ -48,8 +48,8 @@ const PageSurface: React.FC<PageSurfaceProps> = ({
           : 'bg-[#FBF9F4] dark:bg-transparent'
       } ${
         side === 'single'
-          ? 'px-6 pt-[max(1.75rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]'
-          : 'px-[42px] pt-9 pb-7'
+          ? 'pl-6 pr-9 pt-[max(1.75rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]'
+          : 'pl-[42px] pr-[63px] pt-9 pb-7'
       }`}
     >
       {/* Subtle Apple Duo inner spine crease shadow */}
@@ -163,7 +163,6 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
   onRevealControls,
   ttsActive,
   ttsLoading,
-  ttsProgress,
   onToggleTts,
 }) => {
   const step = isSpread ? 2 : 1;
@@ -192,29 +191,6 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
   const [translation, setTranslation] = useState<{ source: string; result: string } | null>(null);
   const [translationLoading, setTranslationLoading] = useState(false);
   const [translationError, setTranslationError] = useState<string | null>(null);
-  const [speechWaitSeconds, setSpeechWaitSeconds] = useState(0);
-
-  const preparationRunning = Boolean(
-    ttsProgress &&
-    !/ready|failed|waiting for|permission/i.test(ttsProgress)
-  );
-
-  // Keep the bubble for preparation and initial speech loading only.
-  // Once DaveFX is ready, or narration is already playing, the reader stays clear.
-  const showSpeechStatus = ttsLoading || (!ttsActive && !/ready/i.test(ttsProgress));
-
-  useEffect(() => {
-    if (!ttsLoading && !preparationRunning) {
-      setSpeechWaitSeconds(0);
-      return;
-    }
-    const startedAt = Date.now();
-    const update = () => setSpeechWaitSeconds(Math.floor((Date.now() - startedAt) / 1000));
-    update();
-    const timer = window.setInterval(update, 250);
-    return () => window.clearInterval(timer);
-  }, [preparationRunning, ttsLoading]);
-
   const translateSelection = useCallback(async () => {
     if (!selectionAction?.text || translationLoading) return;
     const source = selectionAction.text;
@@ -367,9 +343,12 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
     if (foldRef.current?.isAnimating) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     const target = e.target as HTMLElement;
+    const isPageTurnZone = target.closest('[data-page-turn-zone="next"]') !== null;
     // Leave text interaction to the browser so Android can show native
-    // selection handles and the Copy menu on a long-press.
-    if (target.closest('[data-selectable-text], button, a, figure')) return;
+    // selection handles and the Copy menu on a long-press. The dedicated
+    // right-edge strip is deliberately outside the selectable text area.
+    if (!isPageTurnZone && target.closest('[data-selectable-text], button, a, figure')) return;
+    if (isPageTurnZone) e.currentTarget.setPointerCapture(e.pointerId);
     const rect = containerRef.current?.getBoundingClientRect();
     gestureRef.current = {
       x: e.clientX,
@@ -404,22 +383,26 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
     const travel = isSpread ? g.width * 0.52 : g.width * 0.85;
     if (dx < 0 && canGoNext) {
       const progress = Math.max(0, Math.min(1, -dx / travel));
-      setFold({
+      const transition: FoldTransition = {
         direction: 'next',
         fromIndex: baseIndex,
         toIndex: baseIndex + step,
         progress,
         isAnimating: false,
-      });
+      };
+      foldRef.current = transition;
+      setFold(transition);
     } else if (dx > 0 && canGoPrev) {
       const progress = Math.max(0, Math.min(1, dx / travel));
-      setFold({
+      const transition: FoldTransition = {
         direction: 'prev',
         fromIndex: baseIndex,
         toIndex: Math.max(0, baseIndex - step),
         progress,
         isAnimating: false,
-      });
+      };
+      foldRef.current = transition;
+      setFold(transition);
     }
   };
 
@@ -501,32 +484,12 @@ export const FoldableBookView: React.FC<FoldableBookViewProps> = ({
       >
         {ttsLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : ttsActive ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
       </button>
-      {showSpeechStatus && (
-        <section
-          aria-live="polite"
-          className="fixed left-3 top-[calc(max(12px,env(safe-area-inset-top))+3.25rem)] z-[120] max-w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-[#D6CEBE] bg-[#FBF9F4]/95 px-3 py-2 text-[#1C1917] shadow-xl backdrop-blur-md dark:border-[#343B48] dark:bg-[#171C25]/95 dark:text-[#E6E2D8]"
-        >
-        <div className="flex items-center gap-2">
-          {ttsLoading || preparationRunning
-            ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-            : <Volume2 className="h-3.5 w-3.5 shrink-0" />}
-          <span className="text-xs font-semibold">
-            {ttsActive
-              ? ttsLoading
-                ? `Starting speech · ${String(Math.floor(speechWaitSeconds / 60)).padStart(2, '0')}:${String(speechWaitSeconds % 60).padStart(2, '0')}`
-                : 'Reading aloud'
-              : preparationRunning
-                ? `Preparing DaveFX · ${String(Math.floor(speechWaitSeconds / 60)).padStart(2, '0')}:${String(speechWaitSeconds % 60).padStart(2, '0')}`
-                : /ready/i.test(ttsProgress)
-                  ? 'DaveFX voice ready'
-                  : 'Waiting for automatic voice preparation'}
-          </span>
-        </div>
-        <p className="mt-1 max-w-full truncate text-[11px] text-[#6F685E] dark:text-[#A9B2C1]">
-          {ttsProgress || 'Folio will prepare the voice automatically when the reader opens.'}
-        </p>
-        </section>
-      )}
+      {/* Dedicated text-free page-turn strip: 1.5x the existing right margin. */}
+      <div
+        aria-hidden="true"
+        data-page-turn-zone="next"
+        className={`absolute inset-y-0 right-0 z-[80] ${isSpread ? 'w-[63px]' : 'w-[36px]'} touch-none select-none`}
+      />
       {selectionAction && (
         <button
           type="button"

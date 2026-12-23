@@ -66,7 +66,7 @@ class ParagraphParser(HTMLParser):
             self.current.append(data)
 
 def fetch_wikisource_chapter(roman: str) -> list[str]:
-    page = f"La_vuelta_al_mundo_en_ochenta_d%C3%ADas/Cap%C3%ADtulo_{roman}"
+    page = f"La_vuelta_al_mundo_en_ochenta_días/Capítulo_{roman}"
     params = urllib.parse.urlencode({
         "action": "parse", "page": page, "prop": "text", "format": "json", "formatversion": "2"
     })

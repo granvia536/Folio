@@ -28,6 +28,11 @@ public class PdfLibraryPlugin extends Plugin {
     private static final String TREE_URI = "tree_uri";
 
     @PluginMethod
+    public void selectFolder(PluginCall call) {
+        requestFolder(call);
+    }
+
+    @PluginMethod
     public void scan(PluginCall call) {
         SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         String saved = prefs.getString(TREE_URI, null);

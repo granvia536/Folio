@@ -302,7 +302,13 @@ export default function App() {
           error={tts.error}
           onBack={() => leaveReader('library')}
           onChapterChange={handleChapterChange}
-          onToggleTts={() => tts.togglePlayPause(startUnitIndex)}
+          onToggleTts={(visibleParagraphIndex) => {
+            const visibleUnitIndex = narrationUnits.findIndex((unit) =>
+              unit.chapterIndex === readerChapterIndex &&
+              unit.paragraphIndex === visibleParagraphIndex
+            );
+            tts.togglePlayPause(visibleUnitIndex >= 0 ? visibleUnitIndex : startUnitIndex);
+          }}
         />
       )}
     </div>

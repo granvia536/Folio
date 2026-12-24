@@ -11,7 +11,7 @@ interface BasicReaderViewProps {
   error: string | null;
   onBack: () => void;
   onChapterChange: (index: number) => void;
-  onToggleTts: () => void;
+  onToggleTts: (paragraphIndex: number) => void;
 }
 
 type TranslationState = { source: string; result: string } | null;
@@ -121,7 +121,16 @@ export const BasicReaderView: React.FC<BasicReaderViewProps> = ({
           </div>
           <button
             type="button"
-            onClick={onToggleTts}
+            onClick={() => {
+              const main = scrollerRef.current;
+              const paragraphs = main ? Array.from(main.querySelectorAll<HTMLElement>('[data-reader-paragraph]')) : [];
+              const visible = paragraphs.find((paragraph) => {
+                const rect = paragraph.getBoundingClientRect();
+                return rect.bottom > 0 && rect.top < window.innerHeight;
+              });
+              const paragraphIndex = visible ? Number(visible.dataset.readerParagraph) : 0;
+              onToggleTts(Number.isFinite(paragraphIndex) ? paragraphIndex : 0);
+            }}
             aria-label={ttsActive ? 'Stop speech' : 'Start speech'}
             className="flex h-11 w-11 shrink-0 items-center justify-center text-white"
           >
@@ -149,6 +158,7 @@ export const BasicReaderView: React.FC<BasicReaderViewProps> = ({
           {chapter.paragraphs.map((paragraph, index) => (
             <p
               key={index}
+              data-reader-paragraph={index}
               className={`mb-5 whitespace-pre-wrap text-[18px] leading-[1.65] ${activeParagraphIndex === index ? 'text-white' : 'text-[#D2D0CA]'}`}
             >
               {paragraph}
